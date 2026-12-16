@@ -38,3 +38,4 @@ export function LogoMark({ size = 34 }: { size?: number }) {
     </svg>
   );
 }
+

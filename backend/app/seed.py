@@ -46,3 +46,4 @@ def seed_demo_data(db: Session) -> None:
         employee.workplaces.append(workplace)
 
     db.commit()
+

@@ -24,3 +24,4 @@ def test_format_distance_ptbr():
     assert format_distance_ptbr(1000.0) == "1,0 km"
     assert format_distance_ptbr(1250.0) == "1,25 km"
     assert format_distance_ptbr(2500.0) == "2,5 km"
+

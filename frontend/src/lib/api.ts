@@ -1,6 +1,8 @@
 import type {
   AdminRecord,
+  AdminTimesheetResponse,
   JourneySummary,
+  OvertimeMode,
   PunchCreateResponse,
   RecordType,
   TimeRecord,
@@ -92,6 +94,27 @@ export function fetchMeApi(): Promise<User> {
   return apiFetch<User>("/auth/me");
 }
 
+export function enrollSelfieApi(imageBase64: string): Promise<{
+  message: string;
+  enrolled_at: string;
+  user: User;
+}> {
+  return apiFetch("/auth/selfie/enroll", {
+    method: "POST",
+    body: JSON.stringify({ image_base64: imageBase64 }),
+  });
+}
+
+export function updatePreferencesApi(payload: {
+  default_lunch_minutes: number;
+  overtime_mode: "banco_horas" | "hora_extra";
+}): Promise<User> {
+  return apiFetch<User>("/auth/preferences", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function logoutApi(): Promise<{ message: string }> {
   return apiFetch<{ message: string }>("/auth/logout", { method: "POST" });
 }
@@ -106,6 +129,9 @@ export function createRecordApi(payload: {
   longitude: number;
   gps_accuracy_meters: number;
   workplace_id?: number;
+  selfie_image_base64: string;
+  planned_break_minutes?: number;
+  overtime_mode?: OvertimeMode;
 }): Promise<PunchCreateResponse> {
   return apiFetch<PunchCreateResponse>("/records", {
     method: "POST",
@@ -163,10 +189,33 @@ export function createAdminUserApi(payload: {
   password: string;
   role: UserRole;
   workplace_ids: number[];
+  daily_workload_minutes?: number;
+  overtime_mode?: OvertimeMode;
+  default_lunch_minutes?: number;
 }): Promise<User> {
   return apiFetch<User>("/admin/users", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+export function updateAdminUserScheduleApi(
+  userId: number,
+  payload: {
+    daily_workload_minutes: number;
+    overtime_mode: OvertimeMode;
+    default_lunch_minutes: number;
+  },
+): Promise<User> {
+  return apiFetch<User>(`/admin/users/${userId}/schedule`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function resetAdminUserSelfieApi(userId: number): Promise<User> {
+  return apiFetch<User>(`/admin/users/${userId}/selfie`, {
+    method: "DELETE",
   });
 }
 
@@ -206,4 +255,43 @@ export function unlinkUserWorkplaceApi(userId: number, workplaceId: number): Pro
 
 export function fetchAdminRecordsApi(limit = 50): Promise<AdminRecord[]> {
   return apiFetch<AdminRecord[]>(`/admin/records?limit=${limit}`);
+}
+
+export function fetchAdminTimesheetApi(
+  days: 7 | 30 | 90,
+  userId?: number,
+): Promise<AdminTimesheetResponse> {
+  const params = new URLSearchParams({ days: String(days) });
+  if (userId !== undefined) {
+    params.set("user_id", String(userId));
+  }
+  return apiFetch<AdminTimesheetResponse>(`/admin/timesheet?${params.toString()}`);
+}
+
+export async function downloadAdminSpreadsheetXlsx(
+  days: 7 | 30 | 90,
+  userId?: number,
+): Promise<void> {
+  const token = getStoredToken();
+  const params = new URLSearchParams({ days: String(days) });
+  if (userId !== undefined) {
+    params.set("user_id", String(userId));
+  }
+  const response = await fetch(`${API_BASE}/admin/export.xlsx?${params.toString()}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  });
+
+  if (!response.ok) {
+    throw new ApiError(response.status, "Não foi possível gerar a planilha Excel.");
+  }
+
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `pontocerto-planilha-admin-${days}d.xlsx`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }

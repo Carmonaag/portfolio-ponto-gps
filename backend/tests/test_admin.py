@@ -65,3 +65,4 @@ def test_admin_create_workplace_user_and_link(
     wp_list = client.get("/api/workplaces", headers=carlos_headers)
     assert wp_list.status_code == 200
     assert [w["name"] for w in wp_list.json()] == ["Filial Campinas"]
+

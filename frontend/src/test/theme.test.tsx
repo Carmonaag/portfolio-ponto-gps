@@ -11,6 +11,10 @@ vi.mock("../contexts/AuthContext", () => ({
       name: "Ana Silva",
       email: "ana.silva@pontocerto.demo",
       role: "employee",
+      has_selfie_enrolled: true,
+      daily_workload_minutes: 480,
+      overtime_mode: "banco_horas",
+      default_lunch_minutes: 60,
       workplaces: [
         {
           id: 1,
@@ -22,6 +26,7 @@ vi.mock("../contexts/AuthContext", () => ({
       ],
     },
     logout: vi.fn(),
+    refreshUser: vi.fn(),
   }),
 }));
 

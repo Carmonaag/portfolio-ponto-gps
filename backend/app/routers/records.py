@@ -17,10 +17,16 @@ from app.schemas import (
     TimeRecordCreate,
     TimeRecordOut,
 )
+from app.selfie import (
+    compare_selfie_descriptors,
+    deserialize_descriptor,
+    extract_selfie_profile,
+)
 from app.time_utils import (
     JOURNEY_SEQUENCE,
     RECORD_TYPE_LABELS,
-    compute_journey_summary,
+    aggregate_period_accounting,
+    compute_daily_accounting,
     server_now_utc,
     to_sao_paulo,
     today_sao_paulo,
@@ -32,23 +38,55 @@ ALLOWED_HISTORY_DAYS = {7, 30, 90}
 ALLOWED_FILTER_TYPES = {"todos", *JOURNEY_SEQUENCE}
 
 
-def _build_today_summary(db: Session, user_id: int) -> JourneySummaryOut:
+def _build_today_summary(db: Session, user: User) -> JourneySummaryOut:
     now_utc = server_now_utc()
     work_date = today_sao_paulo(now_utc)
-    records = db.scalars(
-        select(TimeRecord)
-        .where(TimeRecord.user_id == user_id, TimeRecord.work_date == work_date)
-        .order_by(TimeRecord.recorded_at.asc())
-    ).all()
-    summary = compute_journey_summary(list(records), now_utc=now_utc)
+    today_records = list(
+        db.scalars(
+            select(TimeRecord)
+            .where(TimeRecord.user_id == user.id, TimeRecord.work_date == work_date)
+            .order_by(TimeRecord.recorded_at.asc())
+        ).all()
+    )
+    daily = compute_daily_accounting(
+        today_records,
+        daily_workload_minutes=user.daily_workload_minutes,
+        default_overtime_mode=user.overtime_mode,
+        default_lunch_minutes=user.default_lunch_minutes,
+        now_utc=now_utc,
+    )
+
+    period_start = work_date - timedelta(days=29)
+    period_records = list(
+        db.scalars(
+            select(TimeRecord)
+            .where(TimeRecord.user_id == user.id, TimeRecord.work_date >= period_start)
+            .order_by(TimeRecord.recorded_at.asc())
+        ).all()
+    )
+    period_acc = aggregate_period_accounting(
+        period_records,
+        daily_workload_minutes=user.daily_workload_minutes,
+        default_overtime_mode=user.overtime_mode,
+        default_lunch_minutes=user.default_lunch_minutes,
+        now_utc=now_utc,
+    )
+
     return JourneySummaryOut(
-        status=summary["status"],
-        next_action=summary["next_action"],
-        worked_seconds=summary["worked_seconds"],
-        pause_seconds=summary["pause_seconds"],
-        records_count=summary["records_count"],
+        status=daily["status"],
+        next_action=daily["next_action"],
+        worked_seconds=daily["worked_seconds"],
+        pause_seconds=daily["pause_seconds"],
+        expected_seconds=daily["expected_seconds"],
+        overtime_seconds=daily["overtime_seconds"],
+        bank_delta_seconds=daily["bank_delta_seconds"],
+        cumulative_overtime_seconds=period_acc["total_overtime_seconds"],
+        cumulative_bank_seconds=period_acc["bank_balance_seconds"],
+        overtime_mode=daily["overtime_mode"],
+        planned_break_minutes=daily["planned_break_minutes"],
+        records_count=daily["records_count"],
         server_time=to_sao_paulo(now_utc),
-        records=[TimeRecordOut.from_orm_record(rec) for rec in records],
+        records=[TimeRecordOut.from_orm_record(rec) for rec in today_records],
     )
 
 
@@ -88,7 +126,7 @@ def get_today_records(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return _build_today_summary(db, current_user.id)
+    return _build_today_summary(db, current_user)
 
 
 @router.post("", response_model=PunchCreateResponse, status_code=status.HTTP_201_CREATED)
@@ -109,8 +147,14 @@ def create_time_record(
         ).all()
     )
 
-    summary = compute_journey_summary(today_records, now_utc=now_utc)
-    expected = summary["next_action"]
+    daily = compute_daily_accounting(
+        today_records,
+        daily_workload_minutes=current_user.daily_workload_minutes,
+        default_overtime_mode=current_user.overtime_mode,
+        default_lunch_minutes=current_user.default_lunch_minutes,
+        now_utc=now_utc,
+    )
+    expected = daily["next_action"]
     if expected is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -130,6 +174,33 @@ def create_time_record(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Etapa fora de ordem. Próximo registro esperado: {expected_label}.",
+        )
+
+    # Selfie enrollment & live verification
+    if not current_user.selfie_descriptor:
+        raise HTTPException(
+            status_code=status.HTTP_428_PRECONDITION_REQUIRED,
+            detail="Cadastre sua primeira selfie antes de registrar o ponto.",
+        )
+
+    try:
+        _, live_descriptor = extract_selfie_profile(payload.selfie_image_base64)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+
+    ref_descriptor = deserialize_descriptor(current_user.selfie_descriptor)
+    similarity = compare_selfie_descriptors(ref_descriptor, live_descriptor)
+    if similarity < settings.SELFIE_MATCH_THRESHOLD:
+        pct = round(similarity * 100)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                f"Validação por selfie recusada (similaridade: {pct}%). "
+                "Tire uma nova selfie em local bem iluminado."
+            ),
         )
 
     linked_workplaces: list[Workplace] = list(current_user.workplaces)
@@ -184,6 +255,12 @@ def create_time_record(
             ),
         )
 
+    chosen_break = payload.planned_break_minutes
+    if chosen_break is None and payload.record_type == "pausa":
+        chosen_break = current_user.default_lunch_minutes
+
+    chosen_overtime_mode = payload.overtime_mode or current_user.overtime_mode
+
     record = TimeRecord(
         user_id=current_user.id,
         workplace_id=selected_wp.id,
@@ -195,12 +272,16 @@ def create_time_record(
         distance_meters=round(distance_meters, 2),
         gps_accuracy_meters=round(payload.gps_accuracy_meters, 2),
         within_radius=True,
+        selfie_verified=True,
+        selfie_similarity=round(similarity, 4),
+        planned_break_minutes=chosen_break,
+        overtime_mode=chosen_overtime_mode,
     )
     db.add(record)
     db.commit()
     db.refresh(record)
 
-    updated_summary = _build_today_summary(db, current_user.id)
+    updated_summary = _build_today_summary(db, current_user)
     label = RECORD_TYPE_LABELS[payload.record_type]
     return PunchCreateResponse(
         message=f"{label} registrada com sucesso em {selected_wp.name}.",
@@ -240,6 +321,8 @@ def export_history_csv(
             "Distancia (m)",
             "Precisao GPS (m)",
             "Dentro do raio",
+            "Selfie verificada",
+            "Intervalo definido (min)",
         ]
     )
     for rec in records:
@@ -253,6 +336,8 @@ def export_history_csv(
                 round(rec.distance_meters),
                 round(rec.gps_accuracy_meters),
                 "Sim" if rec.within_radius else "Não",
+                "Sim" if rec.selfie_verified else "Não",
+                rec.planned_break_minutes if rec.planned_break_minutes is not None else "",
             ]
         )
 

@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 720
     MAX_GPS_ACCURACY_METERS: float = 100.0
+    SELFIE_MATCH_THRESHOLD: float = 0.72
+    DEFAULT_DAILY_WORKLOAD_MINUTES: int = 480
+    DEFAULT_LUNCH_MINUTES: int = 60
     TIMEZONE: str = "America/Sao_Paulo"
     SEED_DEMO_DATA: bool = True
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
@@ -31,3 +34,4 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+

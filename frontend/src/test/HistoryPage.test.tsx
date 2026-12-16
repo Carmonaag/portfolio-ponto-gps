@@ -23,6 +23,7 @@ describe("HistoryPage filters, empty state, and CSV export", () => {
           distance_meters: 24,
           gps_accuracy_meters: 10,
           within_radius: true,
+          selfie_verified: true,
         },
       ])
       .mockResolvedValue([]);

@@ -99,6 +99,8 @@ def test_export_csv_matches_filter_and_has_bom(
         "Distancia (m)",
         "Precisao GPS (m)",
         "Dentro do raio",
+        "Selfie verificada",
+        "Intervalo definido (min)",
     ]
     assert len(rows) == 3  # header + 2 entrada rows within 30 days
     assert rows[1][2] == "Entrada"

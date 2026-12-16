@@ -20,3 +20,4 @@ def list_workplaces(
     else:
         workplaces = sorted(current_user.workplaces, key=lambda w: w.name)
     return [WorkplaceOut.model_validate(wp) for wp in workplaces]
+

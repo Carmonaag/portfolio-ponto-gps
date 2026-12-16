@@ -9,6 +9,7 @@ def test_full_journey_sequence_and_durations(
     client: TestClient,
     employee_headers: dict[str, str],
     workplace: Workplace,
+    employee_selfie_b64: str,
     monkeypatch,
 ):
     base_utc = datetime(2026, 12, 16, 12, 0, 0, tzinfo=UTC)  # 09:00 BRT
@@ -25,6 +26,8 @@ def test_full_journey_sequence_and_durations(
             "latitude": workplace.latitude,
             "longitude": workplace.longitude,
             "gps_accuracy_meters": 18.4,
+            "selfie_image_base64": employee_selfie_b64,
+            "overtime_mode": "hora_extra",
         },
     )
     assert r1.status_code == 201
@@ -32,8 +35,9 @@ def test_full_journey_sequence_and_durations(
     assert d1["summary"]["status"] == "trabalhando"
     assert d1["summary"]["next_action"] == "pausa"
     assert d1["record"]["recorded_at"].endswith("-03:00")
+    assert d1["record"]["selfie_verified"] is True
 
-    # Step 2: Pausa (12:00 BRT -> 3h worked)
+    # Step 2: Pausa (12:00 BRT -> 3h worked, choosing 45 min flexible lunch)
     current_clock["now"] = base_utc + timedelta(hours=3)
     r2 = client.post(
         "/api/records",
@@ -43,11 +47,14 @@ def test_full_journey_sequence_and_durations(
             "latitude": workplace.latitude,
             "longitude": workplace.longitude,
             "gps_accuracy_meters": 15.0,
+            "selfie_image_base64": employee_selfie_b64,
+            "planned_break_minutes": 45,
         },
     )
     assert r2.status_code == 201
     assert r2.json()["summary"]["status"] == "em_pausa"
     assert r2.json()["summary"]["next_action"] == "volta"
+    assert r2.json()["summary"]["planned_break_minutes"] == 45
 
     # Step 3: Volta (13:00 BRT -> 1h pause)
     current_clock["now"] = base_utc + timedelta(hours=4)
@@ -59,14 +66,15 @@ def test_full_journey_sequence_and_durations(
             "latitude": workplace.latitude,
             "longitude": workplace.longitude,
             "gps_accuracy_meters": 12.0,
+            "selfie_image_base64": employee_selfie_b64,
         },
     )
     assert r3.status_code == 201
     assert r3.json()["summary"]["status"] == "trabalhando"
     assert r3.json()["summary"]["next_action"] == "saida"
 
-    # Step 4: Saida (17:00 BRT -> +4h worked = 7h total)
-    current_clock["now"] = base_utc + timedelta(hours=8)
+    # Step 4: Saida (19:00 BRT -> +6h worked = 9h total => 1h overtime!)
+    current_clock["now"] = base_utc + timedelta(hours=10)
     r4 = client.post(
         "/api/records",
         headers=employee_headers,
@@ -75,6 +83,8 @@ def test_full_journey_sequence_and_durations(
             "latitude": workplace.latitude,
             "longitude": workplace.longitude,
             "gps_accuracy_meters": 10.0,
+            "selfie_image_base64": employee_selfie_b64,
+            "overtime_mode": "hora_extra",
         },
     )
     assert r4.status_code == 201
@@ -82,8 +92,9 @@ def test_full_journey_sequence_and_durations(
     assert summary["status"] == "concluido"
     assert summary["next_action"] is None
     assert summary["records_count"] == 4
-    assert summary["worked_seconds"] == 7 * 3600
+    assert summary["worked_seconds"] == 9 * 3600
     assert summary["pause_seconds"] == 1 * 3600
+    assert summary["overtime_seconds"] == 1 * 3600
 
     # Step 5: Any extra punch after journey completion is rejected with 400
     r5 = client.post(
@@ -94,11 +105,12 @@ def test_full_journey_sequence_and_durations(
             "latitude": workplace.latitude,
             "longitude": workplace.longitude,
             "gps_accuracy_meters": 10.0,
+            "selfie_image_base64": employee_selfie_b64,
         },
     )
     assert r5.status_code == 400
     assert "concluída" in r5.json()["detail"]
-    # Ensure summary still reflects 4 records
+
     today_resp = client.get("/api/records/today", headers=employee_headers)
     assert today_resp.status_code == 200
     assert today_resp.json()["status"] == "concluido"
@@ -108,6 +120,7 @@ def test_reject_out_of_order_and_duplicate(
     client: TestClient,
     employee_headers: dict[str, str],
     workplace: Workplace,
+    employee_selfie_b64: str,
 ):
     # Cannot punch 'pausa' before 'entrada'
     r_bad = client.post(
@@ -118,6 +131,7 @@ def test_reject_out_of_order_and_duplicate(
             "latitude": workplace.latitude,
             "longitude": workplace.longitude,
             "gps_accuracy_meters": 10.0,
+            "selfie_image_base64": employee_selfie_b64,
         },
     )
     assert r_bad.status_code == 400
@@ -132,6 +146,7 @@ def test_reject_out_of_order_and_duplicate(
             "latitude": workplace.latitude,
             "longitude": workplace.longitude,
             "gps_accuracy_meters": 10.0,
+            "selfie_image_base64": employee_selfie_b64,
         },
     )
     assert r_ok.status_code == 201
@@ -145,6 +160,7 @@ def test_reject_out_of_order_and_duplicate(
             "latitude": workplace.latitude,
             "longitude": workplace.longitude,
             "gps_accuracy_meters": 10.0,
+            "selfie_image_base64": employee_selfie_b64,
         },
     )
     assert r_dup.status_code == 409
@@ -158,6 +174,7 @@ def test_reject_out_of_order_and_duplicate(
             "latitude": workplace.latitude,
             "longitude": workplace.longitude,
             "gps_accuracy_meters": 10.0,
+            "selfie_image_base64": employee_selfie_b64,
         },
     )
     assert r_skip.status_code == 400
@@ -168,8 +185,8 @@ def test_block_outside_radius(
     client: TestClient,
     employee_headers: dict[str, str],
     workplace: Workplace,
+    employee_selfie_b64: str,
 ):
-    # ~555 m away (0.005 deg lat) > 100 m radius
     resp = client.post(
         "/api/records",
         headers=employee_headers,
@@ -178,6 +195,7 @@ def test_block_outside_radius(
             "latitude": workplace.latitude + 0.005,
             "longitude": workplace.longitude,
             "gps_accuracy_meters": 15.0,
+            "selfie_image_base64": employee_selfie_b64,
         },
     )
     assert resp.status_code == 403
@@ -190,6 +208,7 @@ def test_reject_poor_gps_accuracy(
     client: TestClient,
     employee_headers: dict[str, str],
     workplace: Workplace,
+    employee_selfie_b64: str,
 ):
     for bad_accuracy in (101.0, 7481.0):
         resp = client.post(
@@ -200,6 +219,7 @@ def test_reject_poor_gps_accuracy(
                 "latitude": workplace.latitude,
                 "longitude": workplace.longitude,
                 "gps_accuracy_meters": bad_accuracy,
+                "selfie_image_base64": employee_selfie_b64,
             },
         )
         assert resp.status_code == 422

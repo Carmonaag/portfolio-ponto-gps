@@ -44,3 +44,4 @@ def test_admin_route_forbidden_for_employee(
 ):
     resp = client.get("/api/admin/users", headers=employee_headers)
     assert resp.status_code == 403
+

@@ -1,4 +1,4 @@
-import { Plus, Trash2 } from "lucide-react";
+import { FileSpreadsheet, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import {
@@ -6,24 +6,42 @@ import {
   createAdminUserApi,
   createAdminWorkplaceApi,
   deleteAdminWorkplaceApi,
+  downloadAdminSpreadsheetXlsx,
   fetchAdminRecordsApi,
+  fetchAdminTimesheetApi,
   fetchAdminUsersApi,
   fetchAdminWorkplacesApi,
   linkUserWorkplaceApi,
+  resetAdminUserSelfieApi,
   unlinkUserWorkplaceApi,
+  updateAdminUserScheduleApi,
 } from "../lib/api";
 import {
   formatDistance,
+  formatDuration,
   formatRecordDateTimePtBr,
+  formatSignedDuration,
+  OVERTIME_MODE_LABELS,
   RECORD_TYPE_LABELS,
 } from "../lib/format";
-import type { AdminRecord, User, UserRole, Workplace } from "../types";
+import type {
+  AdminRecord,
+  AdminTimesheetResponse,
+  OvertimeMode,
+  User,
+  UserRole,
+  Workplace,
+} from "../types";
 
 export function AdminPage() {
   const { refreshUser } = useAuth();
   const [workplaces, setWorkplaces] = useState<Workplace[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [records, setRecords] = useState<AdminRecord[]>([]);
+  const [timesheet, setTimesheet] = useState<AdminTimesheetResponse | null>(null);
+  const [tsDays, setTsDays] = useState<7 | 30 | 90>(30);
+  const [exportingXlsx, setExportingXlsx] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<{
     type: "success" | "error";
@@ -41,19 +59,24 @@ export function AdminPage() {
   const [uEmail, setUEmail] = useState("");
   const [uPassword, setUPassword] = useState("");
   const [uRole, setURole] = useState<UserRole>("employee");
+  const [uWorkload, setUWorkload] = useState("480");
+  const [uLunch, setULunch] = useState("60");
+  const [uOvertime, setUOvertime] = useState<OvertimeMode>("banco_horas");
   const [uWorkplaces, setUWorkplaces] = useState<number[]>([]);
 
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (days: 7 | 30 | 90) => {
     setLoading(true);
     try {
-      const [wps, usrs, recs] = await Promise.all([
+      const [wps, usrs, recs, ts] = await Promise.all([
         fetchAdminWorkplacesApi(),
         fetchAdminUsersApi(),
         fetchAdminRecordsApi(20),
+        fetchAdminTimesheetApi(days),
       ]);
       setWorkplaces(wps);
       setUsers(usrs);
       setRecords(recs);
+      setTimesheet(ts);
     } catch (err) {
       setMessage({
         type: "error",
@@ -65,8 +88,23 @@ export function AdminPage() {
   }, []);
 
   useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+    void loadAll(tsDays);
+  }, [loadAll, tsDays]);
+
+  const handleDownloadXlsx = async () => {
+    setExportingXlsx(true);
+    setMessage(null);
+    try {
+      await downloadAdminSpreadsheetXlsx(tsDays);
+    } catch (err) {
+      setMessage({
+        type: "error",
+        text: err instanceof ApiError ? err.message : "Erro ao exportar planilha.",
+      });
+    } finally {
+      setExportingXlsx(false);
+    }
+  };
 
   const handleCreateWorkplace = async (e: FormEvent) => {
     e.preventDefault();
@@ -94,7 +132,7 @@ export function AdminPage() {
     try {
       await deleteAdminWorkplaceApi(id);
       setWorkplaces((prev) => prev.filter((wp) => wp.id !== id));
-      await loadAll();
+      await loadAll(tsDays);
       await refreshUser();
       setMessage({ type: "success", text: "Local removido." });
     } catch (err) {
@@ -115,6 +153,9 @@ export function AdminPage() {
         password: uPassword,
         role: uRole,
         workplace_ids: uWorkplaces,
+        daily_workload_minutes: Number(uWorkload),
+        default_lunch_minutes: Number(uLunch),
+        overtime_mode: uOvertime,
       });
       setUsers((prev) => [...prev, created]);
       setUName("");
@@ -122,10 +163,47 @@ export function AdminPage() {
       setUPassword("");
       setUWorkplaces([]);
       setMessage({ type: "success", text: `Usuário "${created.name}" cadastrado.` });
+      await loadAll(tsDays);
     } catch (err) {
       setMessage({
         type: "error",
         text: err instanceof ApiError ? err.message : "Erro ao cadastrar usuário.",
+      });
+    }
+  };
+
+  const handleUpdateSchedule = async (user: User, nextMode: OvertimeMode) => {
+    setMessage(null);
+    try {
+      const updated = await updateAdminUserScheduleApi(user.id, {
+        daily_workload_minutes: user.daily_workload_minutes,
+        default_lunch_minutes: user.default_lunch_minutes,
+        overtime_mode: nextMode,
+      });
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      await loadAll(tsDays);
+    } catch (err) {
+      setMessage({
+        type: "error",
+        text: err instanceof ApiError ? err.message : "Erro ao atualizar regime.",
+      });
+    }
+  };
+
+  const handleResetSelfie = async (user: User) => {
+    setMessage(null);
+    try {
+      const updated = await resetAdminUserSelfieApi(user.id);
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      await refreshUser();
+      setMessage({
+        type: "success",
+        text: `Selfie de "${user.name}" redefinida. Novo cadastro será solicitado no próximo acesso.`,
+      });
+    } catch (err) {
+      setMessage({
+        type: "error",
+        text: err instanceof ApiError ? err.message : "Erro ao redefinir selfie.",
       });
     }
   };
@@ -171,6 +249,68 @@ export function AdminPage() {
         </div>
       ) : (
         <>
+          <section className="card" aria-label="Planilha e banco de horas">
+            <div className="page-header" style={{ marginBottom: "0.75rem" }}>
+              <h2 className="section-title" style={{ margin: 0 }}>
+                Planilha, Horas Extras e Banco
+              </h2>
+              <button
+                type="button"
+                className="btn-primary btn-sm"
+                disabled={exportingXlsx}
+                onClick={() => void handleDownloadXlsx()}
+              >
+                <FileSpreadsheet size={16} aria-hidden="true" />
+                <span>{exportingXlsx ? "Gerando..." : "Baixar Planilha (.xlsx)"}</span>
+              </button>
+            </div>
+
+            <div className="chip-row" style={{ marginBottom: "0.85rem" }}>
+              {([7, 30, 90] as const).map((daysOpt) => (
+                <button
+                  key={daysOpt}
+                  type="button"
+                  className={`chip ${tsDays === daysOpt ? "is-active" : ""}`}
+                  aria-pressed={tsDays === daysOpt}
+                  onClick={() => setTsDays(daysOpt)}
+                >
+                  {daysOpt} dias
+                </button>
+              ))}
+            </div>
+
+            {timesheet && timesheet.users.length > 0 ? (
+              <div className="table-wrap">
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Funcionário</th>
+                      <th>Regime</th>
+                      <th>Dias</th>
+                      <th>Trabalhado</th>
+                      <th>H. Extras</th>
+                      <th>Banco</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {timesheet.users.map((row) => (
+                      <tr key={row.user_id}>
+                        <td>{row.user_name}</td>
+                        <td>{OVERTIME_MODE_LABELS[row.overtime_mode]}</td>
+                        <td>{row.days_worked}</td>
+                        <td>{formatDuration(row.total_worked_seconds)}</td>
+                        <td>{formatDuration(row.total_overtime_seconds)}</td>
+                        <td>{formatSignedDuration(row.bank_balance_seconds)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="empty-text">Nenhum registro contabilizado no período.</p>
+            )}
+          </section>
+
           <section className="card" aria-label="Locais de trabalho">
             <h2 className="section-title">Locais de trabalho</h2>
             <form className="stack-form" onSubmit={handleCreateWorkplace}>
@@ -299,6 +439,43 @@ export function AdminPage() {
                 </div>
               </div>
 
+              <div className="form-row-3">
+                <div className="field">
+                  <label htmlFor="u-workload">Carga diária (min)</label>
+                  <input
+                    id="u-workload"
+                    type="number"
+                    min="60"
+                    max="720"
+                    value={uWorkload}
+                    onChange={(e) => setUWorkload(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="u-lunch">Almoço padrão (min)</label>
+                  <input
+                    id="u-lunch"
+                    type="number"
+                    min="15"
+                    max="240"
+                    value={uLunch}
+                    onChange={(e) => setULunch(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="u-overtime">Regime</label>
+                  <select
+                    id="u-overtime"
+                    value={uOvertime}
+                    onChange={(e) => setUOvertime(e.target.value as OvertimeMode)}
+                  >
+                    <option value="banco_horas">Banco de horas</option>
+                    <option value="hora_extra">Hora extra</option>
+                    <option value="nenhum">Sem compensação</option>
+                  </select>
+                </div>
+              </div>
+
               {workplaces.length > 0 && (
                 <div className="field">
                   <span>Locais vinculados</span>
@@ -333,7 +510,7 @@ export function AdminPage() {
               </button>
             </form>
 
-            <h3 className="subsection-title">Vínculos por usuário</h3>
+            <h3 className="subsection-title">Vínculos, regime e selfie</h3>
             <ul className="admin-list">
               {users.map((u) => (
                 <li key={u.id} className="admin-user-card">
@@ -343,7 +520,33 @@ export function AdminPage() {
                       {u.role === "admin" ? "Admin" : "Funcionário"}
                     </span>
                   </div>
-                  <p className="record-item__meta">{u.email}</p>
+                  <p className="record-item__meta">
+                    {u.email} · {formatDuration(u.daily_workload_minutes * 60)}/dia ·{" "}
+                    {u.has_selfie_enrolled ? "Selfie cadastrada" : "Sem selfie"}
+                  </p>
+
+                  <div className="chip-row">
+                    {(["banco_horas", "hora_extra", "nenhum"] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        className={`chip ${u.overtime_mode === mode ? "is-active" : ""}`}
+                        onClick={() => void handleUpdateSchedule(u, mode)}
+                      >
+                        {OVERTIME_MODE_LABELS[mode]}
+                      </button>
+                    ))}
+                    {u.has_selfie_enrolled && (
+                      <button
+                        type="button"
+                        className="chip"
+                        onClick={() => void handleResetSelfie(u)}
+                      >
+                        <RotateCcw size={12} aria-hidden="true" /> Resetar selfie
+                      </button>
+                    )}
+                  </div>
+
                   <div className="chip-row">
                     {workplaces.map((wp) => {
                       const linked = u.workplaces.some((w) => w.id === wp.id);
@@ -381,7 +584,8 @@ export function AdminPage() {
                         {rec.user_name} · {rec.workplace_name}
                       </p>
                       <p className="record-item__meta">
-                        {formatRecordDateTimePtBr(rec.recorded_at)}
+                        {formatRecordDateTimePtBr(rec.recorded_at)} ·{" "}
+                        {rec.selfie_verified ? "Selfie OK" : "Sem selfie"}
                       </p>
                     </div>
                     <div className="record-item__right">

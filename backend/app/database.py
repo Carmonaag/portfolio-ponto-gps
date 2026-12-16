@@ -1,6 +1,6 @@
 from collections.abc import Generator
 
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
@@ -10,9 +10,47 @@ class Base(DeclarativeBase):
     """SQLAlchemy declarative base."""
 
 
-def create_db_engine(database_url: str):
+def create_db_engine(database_url: str) -> Engine:
     connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
     return create_engine(database_url, connect_args=connect_args, pool_pre_ping=True)
+
+
+def ensure_schema_columns(target_engine: Engine) -> None:
+    """Idempotently add new columns when upgrading an existing SQLite/PostgreSQL schema."""
+    dialect = target_engine.dialect.name
+    ts_type = "TIMESTAMP WITH TIME ZONE" if dialect == "postgresql" else "DATETIME"
+    bool_false = "FALSE" if dialect == "postgresql" else "0"
+
+    migrations: dict[str, list[tuple[str, str]]] = {
+        "users": [
+            ("selfie_reference_b64", "TEXT"),
+            ("selfie_descriptor", "TEXT"),
+            ("selfie_enrolled_at", ts_type),
+            ("daily_workload_minutes", "INTEGER NOT NULL DEFAULT 480"),
+            ("overtime_mode", "VARCHAR(20) NOT NULL DEFAULT 'banco_horas'"),
+            ("default_lunch_minutes", "INTEGER NOT NULL DEFAULT 60"),
+        ],
+        "time_records": [
+            ("selfie_verified", f"BOOLEAN NOT NULL DEFAULT {bool_false}"),
+            ("selfie_similarity", "FLOAT"),
+            ("planned_break_minutes", "INTEGER"),
+            ("overtime_mode", "VARCHAR(20)"),
+        ],
+    }
+
+    inspector = inspect(target_engine)
+    existing_tables = set(inspector.get_table_names())
+
+    with target_engine.begin() as conn:
+        for table_name, columns in migrations.items():
+            if table_name not in existing_tables:
+                continue
+            existing_cols = {col["name"] for col in inspector.get_columns(table_name)}
+            for col_name, col_def in columns:
+                if col_name not in existing_cols:
+                    conn.execute(
+                        text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}")
+                    )
 
 
 settings = get_settings()

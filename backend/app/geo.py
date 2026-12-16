@@ -27,3 +27,4 @@ def format_distance_ptbr(meters: float) -> str:
     if "." not in formatted:
         formatted = f"{km:.1f}"
     return f"{formatted.replace('.', ',')} km"
+

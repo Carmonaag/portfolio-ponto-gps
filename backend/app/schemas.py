@@ -8,6 +8,7 @@ from app.time_utils import to_sao_paulo
 UserRole = Literal["employee", "admin"]
 RecordType = Literal["entrada", "pausa", "volta", "saida"]
 JourneyStatus = Literal["aguardando_entrada", "trabalhando", "em_pausa", "concluido"]
+OvertimeMode = Literal["banco_horas", "hora_extra", "nenhum"]
 
 
 class WorkplaceBase(BaseModel):
@@ -49,6 +50,20 @@ class UserBase(BaseModel):
 class UserCreate(UserBase):
     password: str = Field(..., min_length=6, max_length=128)
     workplace_ids: list[int] = Field(default_factory=list)
+    daily_workload_minutes: int = Field(default=480, ge=60, le=720)
+    overtime_mode: OvertimeMode = "banco_horas"
+    default_lunch_minutes: int = Field(default=60, ge=15, le=240)
+
+
+class UserScheduleUpdate(BaseModel):
+    daily_workload_minutes: int = Field(..., ge=60, le=720)
+    overtime_mode: OvertimeMode
+    default_lunch_minutes: int = Field(..., ge=15, le=240)
+
+
+class UserPreferencesUpdate(BaseModel):
+    default_lunch_minutes: int = Field(..., ge=15, le=240)
+    overtime_mode: Literal["banco_horas", "hora_extra"]
 
 
 class UserOut(BaseModel):
@@ -59,7 +74,22 @@ class UserOut(BaseModel):
     email: str
     role: UserRole
     avatar_url: str | None = None
+    has_selfie_enrolled: bool = False
+    selfie_enrolled_at: datetime | None = None
+    daily_workload_minutes: int = 480
+    overtime_mode: OvertimeMode = "banco_horas"
+    default_lunch_minutes: int = 60
     workplaces: list[WorkplaceOut] = Field(default_factory=list)
+
+
+class SelfieEnrollRequest(BaseModel):
+    image_base64: str = Field(..., min_length=32)
+
+
+class SelfieEnrollResponse(BaseModel):
+    message: str
+    enrolled_at: datetime
+    user: UserOut
 
 
 class LoginRequest(BaseModel):
@@ -84,6 +114,9 @@ class TimeRecordCreate(BaseModel):
     longitude: float = Field(..., ge=-180.0, le=180.0)
     gps_accuracy_meters: float = Field(..., gt=0.0)
     workplace_id: int | None = None
+    selfie_image_base64: str = Field(..., min_length=32)
+    planned_break_minutes: int | None = Field(default=None, ge=15, le=240)
+    overtime_mode: OvertimeMode | None = None
 
 
 class TimeRecordOut(BaseModel):
@@ -99,6 +132,10 @@ class TimeRecordOut(BaseModel):
     distance_meters: float
     gps_accuracy_meters: float
     within_radius: bool
+    selfie_verified: bool = False
+    selfie_similarity: float | None = None
+    planned_break_minutes: int | None = None
+    overtime_mode: OvertimeMode | None = None
 
     @classmethod
     def from_orm_record(cls, rec) -> "TimeRecordOut":
@@ -115,6 +152,10 @@ class TimeRecordOut(BaseModel):
             distance_meters=rec.distance_meters,
             gps_accuracy_meters=rec.gps_accuracy_meters,
             within_radius=rec.within_radius,
+            selfie_verified=bool(rec.selfie_verified),
+            selfie_similarity=rec.selfie_similarity,
+            planned_break_minutes=rec.planned_break_minutes,
+            overtime_mode=rec.overtime_mode,
         )
 
 
@@ -123,6 +164,13 @@ class JourneySummaryOut(BaseModel):
     next_action: RecordType | None
     worked_seconds: int
     pause_seconds: int
+    expected_seconds: int
+    overtime_seconds: int
+    bank_delta_seconds: int
+    cumulative_overtime_seconds: int
+    cumulative_bank_seconds: int
+    overtime_mode: OvertimeMode
+    planned_break_minutes: int
     records_count: int
     server_time: datetime
     records: list[TimeRecordOut]
@@ -155,4 +203,47 @@ class AdminRecordOut(TimeRecordOut):
             distance_meters=rec.distance_meters,
             gps_accuracy_meters=rec.gps_accuracy_meters,
             within_radius=rec.within_radius,
+            selfie_verified=bool(rec.selfie_verified),
+            selfie_similarity=rec.selfie_similarity,
+            planned_break_minutes=rec.planned_break_minutes,
+            overtime_mode=rec.overtime_mode,
         )
+
+
+class AdminTimesheetUserSummaryOut(BaseModel):
+    user_id: int
+    user_name: str
+    user_email: str
+    daily_workload_minutes: int
+    overtime_mode: OvertimeMode
+    default_lunch_minutes: int
+    days_worked: int
+    total_worked_seconds: int
+    total_pause_seconds: int
+    total_overtime_seconds: int
+    bank_balance_seconds: int
+
+
+class AdminTimesheetDayOut(BaseModel):
+    work_date: date
+    user_id: int
+    user_name: str
+    workplace_name: str
+    entrada_at: datetime | None = None
+    pausa_at: datetime | None = None
+    volta_at: datetime | None = None
+    saida_at: datetime | None = None
+    planned_break_minutes: int
+    worked_seconds: int
+    pause_seconds: int
+    expected_seconds: int
+    overtime_seconds: int
+    bank_delta_seconds: int
+    overtime_mode: OvertimeMode
+    all_selfies_verified: bool
+
+
+class AdminTimesheetResponse(BaseModel):
+    days: int
+    users: list[AdminTimesheetUserSummaryOut]
+    daily_rows: list[AdminTimesheetDayOut]

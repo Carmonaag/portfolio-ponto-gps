@@ -11,6 +11,7 @@ from sqlalchemy import (
     Integer,
     String,
     Table,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -19,6 +20,7 @@ from app.database import Base
 
 UserRole = Literal["employee", "admin"]
 RecordType = Literal["entrada", "pausa", "volta", "saida"]
+OvertimeMode = Literal["banco_horas", "hora_extra", "nenhum"]
 
 user_workplaces = Table(
     "user_workplaces",
@@ -37,6 +39,16 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     role: Mapped[str] = mapped_column(String(20), nullable=False, default="employee")
+    selfie_reference_b64: Mapped[str | None] = mapped_column(Text, nullable=True)
+    selfie_descriptor: Mapped[str | None] = mapped_column(Text, nullable=True)
+    selfie_enrolled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    daily_workload_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=480)
+    overtime_mode: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="banco_horas"
+    )
+    default_lunch_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -52,6 +64,10 @@ class User(Base):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+
+    @property
+    def has_selfie_enrolled(self) -> bool:
+        return bool(selfie_descriptor := self.selfie_descriptor) and len(selfie_descriptor) > 0
 
 
 class Workplace(Base):
@@ -106,6 +122,10 @@ class TimeRecord(Base):
     distance_meters: Mapped[float] = mapped_column(Float, nullable=False)
     gps_accuracy_meters: Mapped[float] = mapped_column(Float, nullable=False)
     within_radius: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    selfie_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    selfie_similarity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    planned_break_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    overtime_mode: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     user: Mapped[User] = relationship(back_populates="records")
     workplace: Mapped[Workplace] = relationship(back_populates="records", lazy="selectin")

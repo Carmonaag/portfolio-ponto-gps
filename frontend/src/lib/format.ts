@@ -1,4 +1,4 @@
-import type { JourneyStatus, RecordType } from "../types";
+import type { JourneyStatus, OvertimeMode, RecordType } from "../types";
 
 export const SAO_PAULO_TZ = "America/Sao_Paulo";
 
@@ -14,6 +14,12 @@ export const JOURNEY_STATUS_LABELS: Record<JourneyStatus, string> = {
   trabalhando: "Trabalhando",
   em_pausa: "Em pausa",
   concluido: "Jornada concluída",
+};
+
+export const OVERTIME_MODE_LABELS: Record<OvertimeMode, string> = {
+  banco_horas: "Banco de horas",
+  hora_extra: "Hora extra",
+  nenhum: "Sem compensação",
 };
 
 export function formatDistance(meters: number): string {
@@ -37,6 +43,14 @@ export function formatDuration(totalSeconds: number): string {
   const hours = Math.floor(safe / 3600);
   const minutes = Math.floor((safe % 3600) / 60);
   return `${hours}h ${String(minutes).padStart(2, "0")}min`;
+}
+
+export function formatSignedDuration(totalSeconds: number): string {
+  const sign = totalSeconds > 0 ? "+" : totalSeconds < 0 ? "-" : "";
+  const abs = Math.abs(Math.floor(totalSeconds));
+  const hours = Math.floor(abs / 3600);
+  const minutes = Math.floor((abs % 3600) / 60);
+  return `${sign}${hours}h ${String(minutes).padStart(2, "0")}min`;
 }
 
 export function formatClockPtBr(date: Date): string {

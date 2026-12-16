@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -7,15 +9,131 @@ from app.deps import require_admin
 from app.models import TimeRecord, User, Workplace
 from app.schemas import (
     AdminRecordOut,
+    AdminTimesheetDayOut,
+    AdminTimesheetResponse,
+    AdminTimesheetUserSummaryOut,
     UserCreate,
     UserOut,
+    UserScheduleUpdate,
     WorkplaceCreate,
     WorkplaceOut,
     WorkplaceUpdate,
 )
 from app.security import hash_password
+from app.spreadsheet import build_admin_timesheet_workbook
+from app.time_utils import aggregate_period_accounting, to_sao_paulo, today_sao_paulo
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
+ALLOWED_TIMESHEET_DAYS = {7, 30, 90}
+
+
+def _compute_admin_timesheet(
+    db: Session,
+    days: int,
+    user_id: int | None,
+) -> AdminTimesheetResponse:
+    if days not in ALLOWED_TIMESHEET_DAYS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Período inválido. Use 7, 30 ou 90 dias.",
+        )
+
+    start_date = today_sao_paulo() - timedelta(days=days - 1)
+    user_stmt = select(User).order_by(User.name)
+    if user_id is not None:
+        user_stmt = user_stmt.where(User.id == user_id)
+    users = list(db.scalars(user_stmt).all())
+
+    if user_id is not None and not users:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuário não encontrado.",
+        )
+
+    rec_stmt = (
+        select(TimeRecord)
+        .options(selectinload(TimeRecord.workplace), selectinload(TimeRecord.user))
+        .where(TimeRecord.work_date >= start_date)
+        .order_by(TimeRecord.recorded_at.asc())
+    )
+    if user_id is not None:
+        rec_stmt = rec_stmt.where(TimeRecord.user_id == user_id)
+    all_records = list(db.scalars(rec_stmt).all())
+
+    records_by_user: dict[int, list[TimeRecord]] = {u.id: [] for u in users}
+    for rec in all_records:
+        records_by_user.setdefault(rec.user_id, []).append(rec)
+
+    user_summaries: list[AdminTimesheetUserSummaryOut] = []
+    daily_rows: list[AdminTimesheetDayOut] = []
+
+    for u in users:
+        u_records = records_by_user.get(u.id, [])
+        acc = aggregate_period_accounting(
+            u_records,
+            daily_workload_minutes=u.daily_workload_minutes,
+            default_overtime_mode=u.overtime_mode,
+            default_lunch_minutes=u.default_lunch_minutes,
+        )
+        user_summaries.append(
+            AdminTimesheetUserSummaryOut(
+                user_id=u.id,
+                user_name=u.name,
+                user_email=u.email,
+                daily_workload_minutes=u.daily_workload_minutes,
+                overtime_mode=u.overtime_mode,
+                default_lunch_minutes=u.default_lunch_minutes,
+                days_worked=acc["days_worked"],
+                total_worked_seconds=acc["total_worked_seconds"],
+                total_pause_seconds=acc["total_pause_seconds"],
+                total_overtime_seconds=acc["total_overtime_seconds"],
+                bank_balance_seconds=acc["bank_balance_seconds"],
+            )
+        )
+
+        for day in acc["daily_rows"]:
+            by_type = day["by_type"]
+            first_rec = day["records"][0]
+            wp_name = first_rec.workplace.name if first_rec.workplace else ""
+            daily_rows.append(
+                AdminTimesheetDayOut(
+                    work_date=day["work_date"],
+                    user_id=u.id,
+                    user_name=u.name,
+                    workplace_name=wp_name,
+                    entrada_at=(
+                        to_sao_paulo(by_type["entrada"].recorded_at)
+                        if "entrada" in by_type
+                        else None
+                    ),
+                    pausa_at=(
+                        to_sao_paulo(by_type["pausa"].recorded_at)
+                        if "pausa" in by_type
+                        else None
+                    ),
+                    volta_at=(
+                        to_sao_paulo(by_type["volta"].recorded_at)
+                        if "volta" in by_type
+                        else None
+                    ),
+                    saida_at=(
+                        to_sao_paulo(by_type["saida"].recorded_at)
+                        if "saida" in by_type
+                        else None
+                    ),
+                    planned_break_minutes=day["planned_break_minutes"],
+                    worked_seconds=day["worked_seconds"],
+                    pause_seconds=day["pause_seconds"],
+                    expected_seconds=day["expected_seconds"],
+                    overtime_seconds=day["overtime_seconds"],
+                    bank_delta_seconds=day["bank_delta_seconds"],
+                    overtime_mode=day["overtime_mode"],
+                    all_selfies_verified=all(r.selfie_verified for r in day["records"]),
+                )
+            )
+
+    daily_rows.sort(key=lambda row: (row.work_date, row.user_name), reverse=True)
+    return AdminTimesheetResponse(days=days, users=user_summaries, daily_rows=daily_rows)
 
 
 @router.get("/users", response_model=list[UserOut])
@@ -57,9 +175,55 @@ def create_user(
         password_hash=hash_password(payload.password),
         role=payload.role,
         avatar_url=payload.avatar_url,
+        daily_workload_minutes=payload.daily_workload_minutes,
+        overtime_mode=payload.overtime_mode,
+        default_lunch_minutes=payload.default_lunch_minutes,
         workplaces=workplaces,
     )
     db.add(user)
+    db.commit()
+    db.refresh(user)
+    return UserOut.model_validate(user)
+
+
+@router.patch("/users/{user_id}/schedule", response_model=UserOut)
+def update_user_schedule(
+    user_id: int,
+    payload: UserScheduleUpdate,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuário não encontrado.",
+        )
+
+    user.daily_workload_minutes = payload.daily_workload_minutes
+    user.overtime_mode = payload.overtime_mode
+    user.default_lunch_minutes = payload.default_lunch_minutes
+    db.commit()
+    db.refresh(user)
+    return UserOut.model_validate(user)
+
+
+@router.delete("/users/{user_id}/selfie", response_model=UserOut)
+def reset_user_selfie(
+    user_id: int,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuário não encontrado.",
+        )
+
+    user.selfie_reference_b64 = None
+    user.selfie_descriptor = None
+    user.selfie_enrolled_at = None
     db.commit()
     db.refresh(user)
     return UserOut.model_validate(user)
@@ -189,3 +353,31 @@ def list_team_records(
         .limit(bounded_limit)
     ).all()
     return [AdminRecordOut.from_orm_record(rec) for rec in records]
+
+
+@router.get("/timesheet", response_model=AdminTimesheetResponse)
+def get_admin_timesheet(
+    days: int = Query(default=30),
+    user_id: int | None = Query(default=None),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return _compute_admin_timesheet(db, days=days, user_id=user_id)
+
+
+@router.get("/export.xlsx")
+def export_admin_spreadsheet(
+    days: int = Query(default=30),
+    user_id: int | None = Query(default=None),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    timesheet = _compute_admin_timesheet(db, days=days, user_id=user_id)
+    xlsx_bytes = build_admin_timesheet_workbook(timesheet)
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="pontocerto-planilha-admin-{days}d.xlsx"'
+        },
+    )

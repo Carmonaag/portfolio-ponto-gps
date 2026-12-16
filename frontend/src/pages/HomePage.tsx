@@ -1,12 +1,19 @@
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, UserCheck } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ClockCard } from "../components/ClockCard";
 import { JourneyStepper } from "../components/JourneyStepper";
 import { LocationCard, type GeoEvaluation } from "../components/LocationCard";
 import { LogoMark } from "../components/LogoMark";
+import { SelfieCapture } from "../components/SelfieCapture";
 import { TodaySummary } from "../components/TodaySummary";
 import { useAuth } from "../contexts/AuthContext";
-import { ApiError, createRecordApi, fetchTodayApi } from "../lib/api";
+import {
+  ApiError,
+  createRecordApi,
+  enrollSelfieApi,
+  fetchTodayApi,
+  updatePreferencesApi,
+} from "../lib/api";
 import {
   formatAccuracy,
   formatDistance,
@@ -19,10 +26,10 @@ import {
   MAX_GPS_ACCURACY_METERS,
   type GpsReading,
 } from "../lib/geo";
-import type { JourneySummary, RecordType } from "../types";
+import type { JourneySummary, OvertimeMode, RecordType } from "../types";
 
 export function HomePage() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [summary, setSummary] = useState<JourneySummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryError, setSummaryError] = useState<string | null>(null);
@@ -30,6 +37,21 @@ export function HomePage() {
   const [gps, setGps] = useState<GpsReading | null>(null);
   const [gpsLoading, setGpsLoading] = useState(true);
   const [gpsError, setGpsError] = useState<string | null>(null);
+
+  const [enrollSelfie, setEnrollSelfie] = useState<string | null>(null);
+  const [enrolling, setEnrolling] = useState(false);
+  const [enrollFeedback, setEnrollFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  const [liveSelfie, setLiveSelfie] = useState<string | null>(null);
+  const [lunchMinutes, setLunchMinutes] = useState<number>(
+    () => user?.default_lunch_minutes ?? 60,
+  );
+  const [overtimeMode, setOvertimeMode] = useState<OvertimeMode>(
+    () => user?.overtime_mode ?? "banco_horas",
+  );
 
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -43,6 +65,8 @@ export function HomePage() {
     try {
       const data = await fetchTodayApi();
       setSummary(data);
+      setLunchMinutes(data.planned_break_minutes);
+      setOvertimeMode(data.overtime_mode);
     } catch (err) {
       setSummaryError(
         err instanceof ApiError
@@ -131,6 +155,9 @@ export function HomePage() {
   }, [user?.workplaces, gpsLoading, gps, gpsError]);
 
   const blockReason = useMemo(() => {
+    if (!user?.has_selfie_enrolled) {
+      return "Cadastre sua primeira selfie acima para liberar os registros.";
+    }
     switch (evaluation.status) {
       case "loading":
         return "Aguardando leitura do GPS...";
@@ -143,12 +170,62 @@ export function HomePage() {
       case "outside_radius":
         return "Registro bloqueado fora do raio permitido.";
       case "inside_radius":
+        if (!liveSelfie) {
+          return "Capture sua selfie de validação acima para registrar o ponto.";
+        }
         return null;
     }
-  }, [evaluation.status]);
+  }, [user?.has_selfie_enrolled, evaluation.status, liveSelfie]);
+
+  const handleSaveEnrollment = async () => {
+    if (!enrollSelfie) return;
+    setEnrolling(true);
+    setEnrollFeedback(null);
+    try {
+      const res = await enrollSelfieApi(enrollSelfie);
+      setEnrollSelfie(null);
+      setEnrollFeedback({ type: "success", text: res.message });
+      await refreshUser();
+    } catch (err) {
+      setEnrollFeedback({
+        type: "error",
+        text:
+          err instanceof ApiError
+            ? err.message
+            : "Não foi possível cadastrar a selfie.",
+      });
+    } finally {
+      setEnrolling(false);
+    }
+  };
+
+  const syncPreferences = async (
+    nextLunch: number,
+    nextMode: "banco_horas" | "hora_extra",
+  ) => {
+    try {
+      await updatePreferencesApi({
+        default_lunch_minutes: nextLunch,
+        overtime_mode: nextMode,
+      });
+    } catch {
+      // Keep local selection even if preference sync fails
+    }
+  };
+
+  const handleChangeLunch = (minutes: number) => {
+    setLunchMinutes(minutes);
+    const mode = overtimeMode === "hora_extra" ? "hora_extra" : "banco_horas";
+    void syncPreferences(minutes, mode);
+  };
+
+  const handleChangeOvertimeMode = (mode: "banco_horas" | "hora_extra") => {
+    setOvertimeMode(mode);
+    void syncPreferences(lunchMinutes, mode);
+  };
 
   const handlePunch = async (recordType: RecordType) => {
-    if (!gps || !evaluation.nearestWorkplace) return;
+    if (!gps || !evaluation.nearestWorkplace || !liveSelfie) return;
     setSubmitting(true);
     setFeedback(null);
     try {
@@ -158,8 +235,12 @@ export function HomePage() {
         longitude: gps.longitude,
         gps_accuracy_meters: gps.accuracy,
         workplace_id: evaluation.nearestWorkplace.id,
+        selfie_image_base64: liveSelfie,
+        planned_break_minutes: recordType === "pausa" ? lunchMinutes : undefined,
+        overtime_mode: overtimeMode,
       });
       setSummary(response.summary);
+      setLiveSelfie(null);
       setFeedback({ type: "success", text: response.message });
     } catch (err) {
       const msg =
@@ -173,6 +254,7 @@ export function HomePage() {
   };
 
   const firstName = user?.name.split(" ")[0] ?? "";
+  const pauseRecord = summary?.records.find((r) => r.record_type === "pausa");
 
   return (
     <div className="page-stack">
@@ -181,7 +263,7 @@ export function HomePage() {
           <LogoMark size={36} />
           <div>
             <h1 className="app-header__title">PontoCerto GPS</h1>
-            <p className="app-header__subtitle">Ponto com check-in por GPS</p>
+            <p className="app-header__subtitle">Ponto com check-in por GPS e selfie</p>
           </div>
         </div>
         <button
@@ -197,6 +279,58 @@ export function HomePage() {
       </header>
 
       <p className="greeting">Olá, {firstName}</p>
+
+      {!user?.has_selfie_enrolled ? (
+        <section
+          className="card location-card location-card--warning"
+          aria-label="Cadastro inicial de selfie"
+        >
+          <div className="location-card__top">
+            <span className="status-pill status-pill--warning">
+              <UserCheck size={16} aria-hidden="true" />
+              <span>Cadastro inicial obrigatório</span>
+            </span>
+          </div>
+          <SelfieCapture
+            capturedImage={enrollSelfie}
+            onCapture={setEnrollSelfie}
+            title="Cadastre sua primeira selfie"
+            helperText="Esta foto será usada como referência para validar todos os seus registros de ponto."
+          />
+          {enrollFeedback && (
+            <p
+              className={`inline-alert inline-alert--${
+                enrollFeedback.type === "success" ? "success" : "danger"
+              }`}
+              role="alert"
+            >
+              {enrollFeedback.text}
+            </p>
+          )}
+          <button
+            type="button"
+            className="btn-primary btn-block"
+            disabled={!enrollSelfie || enrolling}
+            onClick={() => void handleSaveEnrollment()}
+          >
+            {enrolling ? "Salvando selfie..." : "Salvar selfie de referência"}
+          </button>
+        </section>
+      ) : (
+        <section className="card" aria-label="Validação facial para ponto">
+          <SelfieCapture
+            capturedImage={liveSelfie}
+            onCapture={setLiveSelfie}
+            title="Validação por selfie"
+            helperText="Confirme sua identidade por foto antes de registrar a batida atual."
+          />
+          {enrollFeedback && enrollFeedback.type === "success" && (
+            <p className="inline-alert inline-alert--success" role="status">
+              {enrollFeedback.text}
+            </p>
+          )}
+        </section>
+      )}
 
       <LocationCard
         gps={gps}
@@ -223,10 +357,20 @@ export function HomePage() {
             <ClockCard
               journeyStatus={summary.status}
               nextAction={summary.next_action}
-              canPunch={evaluation.status === "inside_radius" && Boolean(summary.next_action)}
+              canPunch={
+                Boolean(user?.has_selfie_enrolled) &&
+                evaluation.status === "inside_radius" &&
+                Boolean(liveSelfie) &&
+                Boolean(summary.next_action)
+              }
               submitting={submitting}
               blockReason={blockReason}
               feedback={feedback}
+              lunchMinutes={lunchMinutes}
+              onChangeLunchMinutes={handleChangeLunch}
+              overtimeMode={overtimeMode}
+              onChangeOvertimeMode={handleChangeOvertimeMode}
+              pauseStartedAt={pauseRecord?.recorded_at ?? null}
               onPunch={(type) => void handlePunch(type)}
             />
 
@@ -235,6 +379,9 @@ export function HomePage() {
             <TodaySummary
               workedSeconds={summary.worked_seconds}
               pauseSeconds={summary.pause_seconds}
+              overtimeSeconds={summary.overtime_seconds}
+              cumulativeBankSeconds={summary.cumulative_bank_seconds}
+              overtimeMode={overtimeMode}
               recordsCount={summary.records_count}
             />
 
@@ -251,6 +398,12 @@ export function HomePage() {
                           {RECORD_TYPE_LABELS[rec.record_type]}
                         </span>
                         <p className="record-item__place">{rec.workplace_name}</p>
+                        <p className="record-item__meta">
+                          {rec.selfie_verified ? "Selfie validada" : "Sem selfie"}
+                          {rec.planned_break_minutes
+                            ? ` · Intervalo ${rec.planned_break_minutes} min`
+                            : ""}
+                        </p>
                       </div>
                       <div className="record-item__right">
                         <strong className="record-item__time">

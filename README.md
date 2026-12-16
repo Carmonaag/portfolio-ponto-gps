@@ -160,3 +160,4 @@ npm run build
 - Gestão de escalas de trabalho e calendário de feriados
 - Fluxo de aprovação de gestor para marcações excepcionais
 - Relatórios gerenciais e espelho de ponto em PDF (AFD/AEJ caso evolua para conformidade legal)
+

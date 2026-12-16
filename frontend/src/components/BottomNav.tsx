@@ -40,3 +40,4 @@ export function BottomNav({ activeTab, isAdmin, onSelectTab }: BottomNavProps) {
     </nav>
   );
 }
+

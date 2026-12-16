@@ -20,3 +20,4 @@ describe("format utilities", () => {
     expect(formatDuration(3600 + 15 * 60)).toBe("1h 15min");
   });
 });
+

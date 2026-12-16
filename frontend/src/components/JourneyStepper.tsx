@@ -45,3 +45,4 @@ export function JourneyStepper({ records, nextAction }: JourneyStepperProps) {
     </section>
   );
 }
+

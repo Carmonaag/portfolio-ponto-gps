@@ -1,7 +1,15 @@
-import { LogOut, MapPin, Monitor, Moon, Sun } from "lucide-react";
+import { CheckCircle2, LogOut, MapPin, Monitor, Moon, Sun, UserCheck } from "lucide-react";
+import { useState } from "react";
+import { SelfieCapture } from "../components/SelfieCapture";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../contexts/ThemeContext";
-import { formatDistance, getInitials } from "../lib/format";
+import { ApiError, enrollSelfieApi } from "../lib/api";
+import {
+  formatDistance,
+  formatDuration,
+  getInitials,
+  OVERTIME_MODE_LABELS,
+} from "../lib/format";
 import type { ThemePreference } from "../types";
 
 const THEME_OPTIONS: Array<{
@@ -15,12 +23,33 @@ const THEME_OPTIONS: Array<{
 ];
 
 export function SettingsPage() {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const { preference, setPreference } = useTheme();
+  const [newSelfie, setNewSelfie] = useState<string | null>(null);
+  const [savingSelfie, setSavingSelfie] = useState(false);
+  const [selfieFeedback, setSelfieFeedback] = useState<string | null>(null);
 
   if (!user) return null;
 
   const roleLabel = user.role === "admin" ? "Administrador" : "Funcionário";
+
+  const handleUpdateSelfie = async () => {
+    if (!newSelfie) return;
+    setSavingSelfie(true);
+    setSelfieFeedback(null);
+    try {
+      const res = await enrollSelfieApi(newSelfie);
+      setNewSelfie(null);
+      setSelfieFeedback(res.message);
+      await refreshUser();
+    } catch (err) {
+      setSelfieFeedback(
+        err instanceof ApiError ? err.message : "Não foi possível atualizar a selfie.",
+      );
+    } finally {
+      setSavingSelfie(false);
+    }
+  };
 
   return (
     <div className="page-stack">
@@ -36,6 +65,69 @@ export function SettingsPage() {
           <strong className="profile-card__name">{user.name}</strong>
           <p className="profile-card__email">{user.email}</p>
           <span className="role-pill">{roleLabel}</span>
+        </div>
+      </section>
+
+      <section className="card" aria-label="Jornada e selfie de referência">
+        <div className="location-card__top">
+          <h2 className="section-title" style={{ margin: 0 }}>
+            Identidade e jornada
+          </h2>
+          <span
+            className={`status-pill ${
+              user.has_selfie_enrolled ? "status-pill--success" : "status-pill--warning"
+            }`}
+          >
+            {user.has_selfie_enrolled ? (
+              <CheckCircle2 size={14} aria-hidden="true" />
+            ) : (
+              <UserCheck size={14} aria-hidden="true" />
+            )}
+            <span>{user.has_selfie_enrolled ? "Selfie cadastrada" : "Selfie pendente"}</span>
+          </span>
+        </div>
+        <div className="location-metrics" style={{ marginTop: "0.75rem" }}>
+          <div className="location-metric">
+            <span className="location-metric__label">Carga diária</span>
+            <strong className="location-metric__value">
+              {formatDuration(user.daily_workload_minutes * 60)}
+            </strong>
+          </div>
+          <div className="location-metric">
+            <span className="location-metric__label">Regime / Almoço</span>
+            <strong className="location-metric__value">
+              {OVERTIME_MODE_LABELS[user.overtime_mode]} · {user.default_lunch_minutes} min
+            </strong>
+          </div>
+        </div>
+
+        <div style={{ marginTop: "0.85rem" }}>
+          <SelfieCapture
+            capturedImage={newSelfie}
+            onCapture={setNewSelfie}
+            title={
+              user.has_selfie_enrolled
+                ? "Atualizar selfie de referência"
+                : "Cadastrar primeira selfie"
+            }
+            helperText="Use uma foto bem iluminada do rosto."
+          />
+          {newSelfie && (
+            <button
+              type="button"
+              className="btn-primary btn-sm btn-block"
+              style={{ marginTop: "0.6rem" }}
+              disabled={savingSelfie}
+              onClick={() => void handleUpdateSelfie()}
+            >
+              {savingSelfie ? "Salvando..." : "Salvar nova selfie de referência"}
+            </button>
+          )}
+          {selfieFeedback && (
+            <p className="inline-alert inline-alert--success" style={{ marginTop: "0.6rem" }}>
+              {selfieFeedback}
+            </p>
+          )}
         </div>
       </section>
 
