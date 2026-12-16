@@ -40,13 +40,18 @@ def today_sao_paulo(now_utc: datetime | None = None) -> date:
     return current.astimezone(SAO_PAULO_TZ).date()
 
 
+def effective_timestamp(rec: TimeRecord) -> datetime:
+    """Return the effective UTC timestamp (informed_at for late adjustments, else recorded_at)."""
+    return ensure_utc(rec.informed_at or rec.recorded_at)
+
+
 def compute_journey_summary(
     records: list[TimeRecord],
     now_utc: datetime | None = None,
 ) -> dict:
     """Derive current journey status, next expected action, worked and pause seconds."""
-    ordered = sorted(records, key=lambda rec: ensure_utc(rec.recorded_at))
-    by_type = {rec.record_type: ensure_utc(rec.recorded_at) for rec in ordered}
+    ordered = sorted(records, key=effective_timestamp)
+    by_type = {rec.record_type: effective_timestamp(rec) for rec in ordered}
     current = ensure_utc(now_utc) if now_utc is not None else server_now_utc()
 
     count = len(ordered)
@@ -106,7 +111,7 @@ def compute_daily_accounting(
     journey = compute_journey_summary(records, now_utc=now_utc)
     expected_seconds = max(0, daily_workload_minutes * 60)
 
-    ordered = sorted(records, key=lambda rec: ensure_utc(rec.recorded_at))
+    ordered = sorted(records, key=effective_timestamp)
     chosen_mode = default_overtime_mode
     chosen_break = default_lunch_minutes
 

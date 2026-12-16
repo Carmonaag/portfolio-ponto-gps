@@ -54,6 +54,9 @@ export function HomePage() {
   );
   const [isLateEntry, setIsLateEntry] = useState(false);
   const [selectedRecordType, setSelectedRecordType] = useState<RecordType>("entrada");
+  const [informedTime, setInformedTime] = useState(() =>
+    formatTimeShortPtBr(new Date().toISOString()),
+  );
   const [justification, setJustification] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
@@ -267,11 +270,13 @@ export function HomePage() {
         overtime_mode: overtimeMode,
         is_late_entry: isLateEntry,
         justification: isLateEntry ? justification.trim() : undefined,
+        informed_time: isLateEntry && informedTime ? informedTime : undefined,
       });
       setSummary(response.summary);
       setLiveSelfie(null);
       setIsLateEntry(false);
       setJustification("");
+      setInformedTime(formatTimeShortPtBr(new Date().toISOString()));
       setFeedback({ type: "success", text: response.message });
     } catch (err) {
       const msg =
@@ -407,19 +412,57 @@ export function HomePage() {
               isLateEntry={isLateEntry}
               onToggleLateEntry={(enabled) => {
                 setIsLateEntry(enabled);
-                if (enabled && summary.next_action) {
-                  setSelectedRecordType(summary.next_action);
+                if (enabled) {
+                  if (summary.next_action) {
+                    setSelectedRecordType(summary.next_action);
+                  }
+                  setInformedTime(formatTimeShortPtBr(new Date().toISOString()));
                 }
               }}
               selectedRecordType={selectedRecordType}
               onSelectRecordType={setSelectedRecordType}
+              informedTime={informedTime}
+              onChangeInformedTime={setInformedTime}
               justification={justification}
               onChangeJustification={setJustification}
-              pauseStartedAt={pauseRecord?.recorded_at ?? null}
+              pauseStartedAt={
+                pauseRecord ? (pauseRecord.effective_at ?? pauseRecord.recorded_at) : null
+              }
               onPunch={(type) => void handlePunch(type)}
             />
 
-            <JourneyStepper records={summary.records} nextAction={summary.next_action} />
+            <JourneyStepper
+              records={summary.records}
+              nextAction={summary.next_action}
+              lunchMinutes={lunchMinutes}
+              dailyWorkloadMinutes={user?.daily_workload_minutes ?? 480}
+              isLateEntry={isLateEntry}
+              selectedRecordType={selectedRecordType}
+              informedTime={informedTime}
+              canPunch={
+                Boolean(user?.has_selfie_enrolled) &&
+                evaluation.status === "inside_radius" &&
+                Boolean(liveSelfie) &&
+                !isLateEntry
+              }
+              onSelectStep={(step) => {
+                const canPunchNow =
+                  Boolean(user?.has_selfie_enrolled) &&
+                  evaluation.status === "inside_radius" &&
+                  Boolean(liveSelfie) &&
+                  !isLateEntry &&
+                  step === summary.next_action;
+                if (canPunchNow) {
+                  void handlePunch(step);
+                  return;
+                }
+                setIsLateEntry(true);
+                setSelectedRecordType(step);
+                if (!informedTime) {
+                  setInformedTime(formatTimeShortPtBr(new Date().toISOString()));
+                }
+              }}
+            />
 
             <TodaySummary
               workedSeconds={summary.worked_seconds}
@@ -443,13 +486,23 @@ export function HomePage() {
                           {RECORD_TYPE_LABELS[rec.record_type]}
                         </span>
                         {rec.is_late_entry && (
-                          <span className="late-badge">Fora do horário</span>
+                          <span className="late-badge">
+                            Fora do horário ·{" "}
+                            {rec.approval_status === "aprovado"
+                              ? "Aprovado"
+                              : rec.approval_status === "rejeitado"
+                                ? "Rejeitado"
+                                : "Pendente"}
+                          </span>
                         )}
                         <p className="record-item__place">{rec.workplace_name}</p>
                         <p className="record-item__meta">
                           {rec.selfie_verified ? "Selfie validada" : "Sem selfie"}
                           {rec.planned_break_minutes
                             ? ` · Intervalo ${rec.planned_break_minutes} min`
+                            : ""}
+                          {rec.informed_at
+                            ? ` · Informado ${formatTimeShortPtBr(rec.informed_at)}`
                             : ""}
                         </p>
                         {rec.justification && (
@@ -460,7 +513,7 @@ export function HomePage() {
                       </div>
                       <div className="record-item__right">
                         <strong className="record-item__time">
-                          {formatTimeShortPtBr(rec.recorded_at)}
+                          {formatTimeShortPtBr(rec.effective_at ?? rec.recorded_at)}
                         </strong>
                         <span className="record-item__meta">
                           {formatDistance(rec.distance_meters)} ·{" "}

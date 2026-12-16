@@ -28,6 +28,8 @@ interface ClockCardProps {
   onToggleLateEntry: (enabled: boolean) => void;
   selectedRecordType: RecordType;
   onSelectRecordType: (type: RecordType) => void;
+  informedTime: string;
+  onChangeInformedTime: (time: string) => void;
   justification: string;
   onChangeJustification: (text: string) => void;
   pauseStartedAt?: string | null;
@@ -50,6 +52,8 @@ export function ClockCard({
   onToggleLateEntry,
   selectedRecordType,
   onSelectRecordType,
+  informedTime,
+  onChangeInformedTime,
   justification,
   onChangeJustification,
   pauseStartedAt,
@@ -206,6 +210,19 @@ export function ClockCard({
                       </button>
                     ))}
                   </div>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="late-informed-time">
+                    Horário real do registro (para contabilizar as horas)
+                  </label>
+                  <input
+                    id="late-informed-time"
+                    type="time"
+                    aria-label="Horário real do registro"
+                    value={informedTime}
+                    onChange={(e) => onChangeInformedTime(e.target.value)}
+                  />
                 </div>
 
                 <div className="field">

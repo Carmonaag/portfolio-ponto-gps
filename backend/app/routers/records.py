@@ -1,6 +1,6 @@
 import csv
 import io
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
@@ -25,8 +25,10 @@ from app.selfie import (
 from app.time_utils import (
     JOURNEY_SEQUENCE,
     RECORD_TYPE_LABELS,
+    SAO_PAULO_TZ,
     aggregate_period_accounting,
     compute_daily_accounting,
+    ensure_utc,
     server_now_utc,
     to_sao_paulo,
     today_sao_paulo,
@@ -171,6 +173,7 @@ def create_time_record(
         )
 
     cleaned_justification = payload.justification.strip() if payload.justification else None
+    informed_at_utc: datetime | None = None
     if payload.is_late_entry:
         if not cleaned_justification or len(cleaned_justification) < 5:
             raise HTTPException(
@@ -180,6 +183,30 @@ def create_time_record(
                     "para registrar o ponto fora do horário."
                 ),
             )
+        if payload.informed_time:
+            try:
+                hour_str, min_str = payload.informed_time.split(":")
+                hour, minute = int(hour_str), int(min_str)
+                dt_sp = datetime(
+                    work_date.year,
+                    work_date.month,
+                    work_date.day,
+                    hour,
+                    minute,
+                    tzinfo=SAO_PAULO_TZ,
+                )
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Horário informado inválido. Use o formato HH:MM.",
+                ) from exc
+
+            informed_at_utc = ensure_utc(dt_sp)
+            if informed_at_utc > now_utc + timedelta(minutes=2):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="O horário informado não pode ser no futuro.",
+                )
     else:
         expected = daily["next_action"]
         if payload.record_type != expected:
@@ -291,6 +318,8 @@ def create_time_record(
         overtime_mode=chosen_overtime_mode,
         is_late_entry=payload.is_late_entry,
         justification=cleaned_justification if cleaned_justification else None,
+        informed_at=informed_at_utc,
+        approval_status="pendente" if payload.is_late_entry else "aprovado",
     )
     db.add(record)
     db.commit()
@@ -340,10 +369,13 @@ def export_history_csv(
             "Intervalo definido (min)",
             "Fora do horario",
             "Justificativa",
+            "Horario informado",
+            "Status revisao",
         ]
     )
     for rec in records:
         dt_sp = to_sao_paulo(rec.recorded_at)
+        informed_sp = to_sao_paulo(rec.informed_at).strftime("%H:%M") if rec.informed_at else ""
         writer.writerow(
             [
                 dt_sp.strftime("%d/%m/%Y"),
@@ -357,6 +389,8 @@ def export_history_csv(
                 rec.planned_break_minutes if rec.planned_break_minutes is not None else "",
                 "Sim" if rec.is_late_entry else "Não",
                 rec.justification or "",
+                informed_sp,
+                rec.approval_status or "aprovado",
             ]
         )
 

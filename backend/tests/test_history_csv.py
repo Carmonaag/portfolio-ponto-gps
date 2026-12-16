@@ -103,6 +103,8 @@ def test_export_csv_matches_filter_and_has_bom(
         "Intervalo definido (min)",
         "Fora do horario",
         "Justificativa",
+        "Horario informado",
+        "Status revisao",
     ]
     assert len(rows) == 3  # header + 2 entrada rows within 30 days
     assert rows[1][2] == "Entrada"

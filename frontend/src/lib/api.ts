@@ -1,6 +1,7 @@
 import type {
   AdminRecord,
   AdminTimesheetResponse,
+  ApprovalStatus,
   JourneySummary,
   OvertimeMode,
   PunchCreateResponse,
@@ -134,6 +135,7 @@ export function createRecordApi(payload: {
   overtime_mode?: OvertimeMode;
   is_late_entry?: boolean;
   justification?: string;
+  informed_time?: string;
 }): Promise<PunchCreateResponse> {
   return apiFetch<PunchCreateResponse>("/records", {
     method: "POST",
@@ -257,6 +259,16 @@ export function unlinkUserWorkplaceApi(userId: number, workplaceId: number): Pro
 
 export function fetchAdminRecordsApi(limit = 50): Promise<AdminRecord[]> {
   return apiFetch<AdminRecord[]>(`/admin/records?limit=${limit}`);
+}
+
+export function reviewAdminRecordApi(
+  recordId: number,
+  approvalStatus: Exclude<ApprovalStatus, "pendente">,
+): Promise<AdminRecord> {
+  return apiFetch<AdminRecord>(`/admin/records/${recordId}/review`, {
+    method: "PATCH",
+    body: JSON.stringify({ approval_status: approvalStatus }),
+  });
 }
 
 export function fetchAdminTimesheetApi(

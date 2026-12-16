@@ -229,9 +229,15 @@ def test_reject_poor_gps_accuracy(
 def test_late_entry_requires_justification_and_allows_forgotten_punch(
     client: TestClient,
     employee_headers: dict[str, str],
+    admin_headers: dict[str, str],
     workplace: Workplace,
     employee_selfie_b64: str,
+    monkeypatch,
 ):
+    # Fix server clock at 12:05 BRT (15:05 UTC)
+    noon_utc = datetime(2026, 12, 16, 15, 5, 0, tzinfo=UTC)
+    monkeypatch.setattr("app.routers.records.server_now_utc", lambda: noon_utc)
+
     # Late entry without justification (or < 5 chars) -> 422
     r_missing = client.post(
         "/api/records",
@@ -249,7 +255,24 @@ def test_late_entry_requires_justification_and_allows_forgotten_punch(
     assert r_missing.status_code == 422
     assert "justificativa" in r_missing.json()["detail"].lower()
 
-    # Late entry with valid justification succeeds and stores justification + flag
+    # Future informed_time -> 422
+    r_future = client.post(
+        "/api/records",
+        headers=employee_headers,
+        json={
+            "record_type": "entrada",
+            "latitude": workplace.latitude,
+            "longitude": workplace.longitude,
+            "gps_accuracy_meters": 10.0,
+            "selfie_image_base64": employee_selfie_b64,
+            "is_late_entry": True,
+            "informed_time": "23:50",
+            "justification": "Tentativa com horário futuro.",
+        },
+    )
+    assert r_future.status_code == 422
+
+    # Punch 'pausa' at 12:05 BRT first
     r_ok = client.post(
         "/api/records",
         headers=employee_headers,
@@ -260,16 +283,16 @@ def test_late_entry_requires_justification_and_allows_forgotten_punch(
             "gps_accuracy_meters": 10.0,
             "selfie_image_base64": employee_selfie_b64,
             "is_late_entry": True,
-            "justification": "Esqueci de registrar a entrada mais cedo e bati agora.",
+            "justification": "Esqueci de registrar a entrada mais cedo e bati pausa agora.",
         },
     )
     assert r_ok.status_code == 201
     rec = r_ok.json()["record"]
     assert rec["is_late_entry"] is True
-    assert rec["justification"] == "Esqueci de registrar a entrada mais cedo e bati agora."
+    assert rec["approval_status"] == "pendente"
     assert rec["record_type"] == "pausa"
 
-    # Can also register the forgotten 'entrada' later with justification
+    # Regularize forgotten 'entrada' with informed_time=09:05 -> counts 3h worked!
     r_forgotten = client.post(
         "/api/records",
         headers=employee_headers,
@@ -280,8 +303,21 @@ def test_late_entry_requires_justification_and_allows_forgotten_punch(
             "gps_accuracy_meters": 10.0,
             "selfie_image_base64": employee_selfie_b64,
             "is_late_entry": True,
-            "justification": "Regularizando entrada esquecida na manhã de hoje.",
+            "informed_time": "09:05",
+            "justification": "Regularizando entrada esquecida às 09:05.",
         },
     )
     assert r_forgotten.status_code == 201
-    assert r_forgotten.json()["record"]["record_type"] == "entrada"
+    forgotten_data = r_forgotten.json()
+    assert forgotten_data["record"]["record_type"] == "entrada"
+    assert forgotten_data["record"]["informed_at"] is not None
+    assert forgotten_data["summary"]["worked_seconds"] == 3 * 3600
+
+    # Admin approves the late record
+    review_resp = client.patch(
+        f"/api/admin/records/{forgotten_data['record']['id']}/review",
+        headers=admin_headers,
+        json={"approval_status": "aprovado"},
+    )
+    assert review_resp.status_code == 200
+    assert review_resp.json()["approval_status"] == "aprovado"

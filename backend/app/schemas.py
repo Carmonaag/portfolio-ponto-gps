@@ -9,6 +9,7 @@ UserRole = Literal["employee", "admin"]
 RecordType = Literal["entrada", "pausa", "volta", "saida"]
 JourneyStatus = Literal["aguardando_entrada", "trabalhando", "em_pausa", "concluido"]
 OvertimeMode = Literal["banco_horas", "hora_extra", "nenhum"]
+ApprovalStatus = Literal["aprovado", "pendente", "rejeitado"]
 
 
 class WorkplaceBase(BaseModel):
@@ -119,6 +120,7 @@ class TimeRecordCreate(BaseModel):
     overtime_mode: OvertimeMode | None = None
     is_late_entry: bool = False
     justification: str | None = Field(default=None, max_length=500)
+    informed_time: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
 
 
 class TimeRecordOut(BaseModel):
@@ -128,6 +130,8 @@ class TimeRecordOut(BaseModel):
     workplace_name: str
     record_type: RecordType
     recorded_at: datetime
+    informed_at: datetime | None = None
+    effective_at: datetime
     work_date: date
     latitude: float
     longitude: float
@@ -140,9 +144,11 @@ class TimeRecordOut(BaseModel):
     overtime_mode: OvertimeMode | None = None
     is_late_entry: bool = False
     justification: str | None = None
+    approval_status: ApprovalStatus = "aprovado"
 
     @classmethod
     def from_orm_record(cls, rec) -> "TimeRecordOut":
+        eff = rec.informed_at or rec.recorded_at
         return cls(
             id=rec.id,
             user_id=rec.user_id,
@@ -150,6 +156,8 @@ class TimeRecordOut(BaseModel):
             workplace_name=rec.workplace.name if rec.workplace else "",
             record_type=rec.record_type,
             recorded_at=to_sao_paulo(rec.recorded_at),
+            informed_at=to_sao_paulo(rec.informed_at) if rec.informed_at else None,
+            effective_at=to_sao_paulo(eff),
             work_date=rec.work_date,
             latitude=rec.latitude,
             longitude=rec.longitude,
@@ -162,6 +170,7 @@ class TimeRecordOut(BaseModel):
             overtime_mode=rec.overtime_mode,
             is_late_entry=bool(rec.is_late_entry),
             justification=rec.justification,
+            approval_status=rec.approval_status or "aprovado",
         )
 
 
@@ -194,6 +203,7 @@ class AdminRecordOut(TimeRecordOut):
 
     @classmethod
     def from_orm_record(cls, rec) -> "AdminRecordOut":
+        eff = rec.informed_at or rec.recorded_at
         return cls(
             id=rec.id,
             user_id=rec.user_id,
@@ -203,6 +213,8 @@ class AdminRecordOut(TimeRecordOut):
             workplace_name=rec.workplace.name if rec.workplace else "",
             record_type=rec.record_type,
             recorded_at=to_sao_paulo(rec.recorded_at),
+            informed_at=to_sao_paulo(rec.informed_at) if rec.informed_at else None,
+            effective_at=to_sao_paulo(eff),
             work_date=rec.work_date,
             latitude=rec.latitude,
             longitude=rec.longitude,
@@ -215,7 +227,12 @@ class AdminRecordOut(TimeRecordOut):
             overtime_mode=rec.overtime_mode,
             is_late_entry=bool(rec.is_late_entry),
             justification=rec.justification,
+            approval_status=rec.approval_status or "aprovado",
         )
+
+
+class AdminRecordReviewRequest(BaseModel):
+    approval_status: Literal["aprovado", "rejeitado"]
 
 
 class AdminTimesheetUserSummaryOut(BaseModel):
@@ -251,6 +268,7 @@ class AdminTimesheetDayOut(BaseModel):
     all_selfies_verified: bool
     has_late_entry: bool = False
     justifications: str = ""
+    pending_reviews: int = 0
 
 
 class AdminTimesheetResponse(BaseModel):

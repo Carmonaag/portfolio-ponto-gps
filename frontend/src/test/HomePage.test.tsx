@@ -244,6 +244,8 @@ describe("HomePage selfie, geofence, flexible lunch, and journey", () => {
         workplace_name: "Escritório Central",
         record_type: "pausa",
         recorded_at: "2026-12-16T12:15:00-03:00",
+        informed_at: "2026-12-16T12:10:00-03:00",
+        effective_at: "2026-12-16T12:10:00-03:00",
         work_date: "2026-12-16",
         latitude: -23.5613,
         longitude: -46.6565,
@@ -252,6 +254,7 @@ describe("HomePage selfie, geofence, flexible lunch, and journey", () => {
         within_radius: true,
         selfie_verified: true,
         is_late_entry: true,
+        approval_status: "pendente",
         justification: "Esqueci de bater no início do almoço.",
       },
       summary: {
@@ -267,6 +270,8 @@ describe("HomePage selfie, geofence, flexible lunch, and journey", () => {
             workplace_name: "Escritório Central",
             record_type: "pausa",
             recorded_at: "2026-12-16T12:15:00-03:00",
+            informed_at: "2026-12-16T12:10:00-03:00",
+            effective_at: "2026-12-16T12:10:00-03:00",
             work_date: "2026-12-16",
             latitude: -23.5613,
             longitude: -46.6565,
@@ -275,6 +280,7 @@ describe("HomePage selfie, geofence, flexible lunch, and journey", () => {
             within_radius: true,
             selfie_verified: true,
             is_late_entry: true,
+            approval_status: "pendente",
             justification: "Esqueci de bater no início do almoço.",
           },
         ],
@@ -287,20 +293,17 @@ describe("HomePage selfie, geofence, flexible lunch, and journey", () => {
     const file = new File(["live-selfie"], "live.jpg", { type: "image/jpeg" });
     await user.upload(screen.getByLabelText("Selecionar arquivo de selfie"), file);
 
-    // Toggle "Esqueci de bater no horário"
-    await user.click(
-      screen.getByRole("checkbox", {
-        name: /Esqueci de bater no horário/i,
-      }),
-    );
-
-    // Choose stage "Pausa" directly
-    await user.click(screen.getByRole("button", { name: "Pausa" }));
+    // Clicking step "Pausa" directly in the JourneyStepper activates late entry for Pausa
+    await user.click(screen.getByRole("button", { name: /^Pausa —/i }));
 
     const lateBtn = screen.getByRole("button", { name: /Fora do horário/i });
     expect(lateBtn).toBeDisabled();
 
-    // Fill justification
+    // Set informed time and fill justification
+    const timeInput = screen.getByLabelText("Horário real do registro");
+    await user.clear(timeInput);
+    await user.type(timeInput, "12:10");
+
     await user.type(
       screen.getByLabelText("Justificativa do ponto fora do horário"),
       "Esqueci de bater no início do almoço.",
@@ -317,12 +320,14 @@ describe("HomePage selfie, geofence, flexible lunch, and journey", () => {
         expect.objectContaining({
           record_type: "pausa",
           is_late_entry: true,
+          informed_time: "12:10",
           justification: "Esqueci de bater no início do almoço.",
         }),
       );
     });
 
-    expect(await screen.findByText("Fora do horário")).toBeInTheDocument();
+    expect(await screen.findByText(/Fora do horário · Pendente/i)).toBeInTheDocument();
+    expect(screen.getByText("12:10*")).toBeInTheDocument();
     expect(
       screen.getByText(/Justificativa: Esqueci de bater no início do almoço\./i),
     ).toBeInTheDocument();

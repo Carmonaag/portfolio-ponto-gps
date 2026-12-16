@@ -13,6 +13,7 @@ import {
   fetchAdminWorkplacesApi,
   linkUserWorkplaceApi,
   resetAdminUserSelfieApi,
+  reviewAdminRecordApi,
   unlinkUserWorkplaceApi,
   updateAdminUserScheduleApi,
 } from "../lib/api";
@@ -244,6 +245,27 @@ export function AdminPage() {
       setMessage({
         type: "error",
         text: err instanceof ApiError ? err.message : "Erro ao atualizar vínculo.",
+      });
+    }
+  };
+
+  const handleReviewRecord = async (
+    recordId: number,
+    approvalStatus: "aprovado" | "rejeitado",
+  ) => {
+    setMessage(null);
+    try {
+      const updated = await reviewAdminRecordApi(recordId, approvalStatus);
+      setRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      await loadAll(tsDays);
+      setMessage({
+        type: "success",
+        text: `Registro marcado como ${approvalStatus}.`,
+      });
+    } catch (err) {
+      setMessage({
+        type: "error",
+        text: err instanceof ApiError ? err.message : "Erro ao revisar registro.",
       });
     }
   };
@@ -650,19 +672,45 @@ export function AdminPage() {
                         {RECORD_TYPE_LABELS[rec.record_type]}
                       </span>
                       {rec.is_late_entry && (
-                        <span className="late-badge">Fora do horário</span>
+                        <span className="late-badge">
+                          Fora do horário ·{" "}
+                          {rec.approval_status === "aprovado"
+                            ? "Aprovado"
+                            : rec.approval_status === "rejeitado"
+                              ? "Rejeitado"
+                              : "Pendente"}
+                        </span>
                       )}
                       <p className="record-item__place">
                         {rec.user_name} · {rec.workplace_name}
                       </p>
                       <p className="record-item__meta">
-                        {formatRecordDateTimePtBr(rec.recorded_at)} ·{" "}
+                        {formatRecordDateTimePtBr(rec.effective_at ?? rec.recorded_at)} ·{" "}
                         {rec.selfie_verified ? "Selfie OK" : "Sem selfie"}
+                        {rec.informed_at ? " · Horário informado" : ""}
                       </p>
                       {rec.justification && (
                         <p className="justification-text">
                           Justificativa: {rec.justification}
                         </p>
+                      )}
+                      {rec.is_late_entry && (
+                        <div className="chip-row" style={{ marginTop: "0.45rem" }}>
+                          <button
+                            type="button"
+                            className={`chip ${rec.approval_status === "aprovado" ? "is-active" : ""}`}
+                            onClick={() => void handleReviewRecord(rec.id, "aprovado")}
+                          >
+                            Aprovar
+                          </button>
+                          <button
+                            type="button"
+                            className={`chip ${rec.approval_status === "rejeitado" ? "is-active" : ""}`}
+                            onClick={() => void handleReviewRecord(rec.id, "rejeitado")}
+                          >
+                            Rejeitar
+                          </button>
+                        </div>
                       )}
                     </div>
                     <div className="record-item__right">

@@ -6,6 +6,7 @@ export type JourneyStatus =
   | "em_pausa"
   | "concluido";
 export type OvertimeMode = "banco_horas" | "hora_extra" | "nenhum";
+export type ApprovalStatus = "aprovado" | "pendente" | "rejeitado";
 
 export type ThemePreference = "light" | "dark" | "system";
 export type TabId = "inicio" | "historico" | "ajustes" | "admin";
@@ -39,6 +40,8 @@ export interface TimeRecord {
   workplace_name: string;
   record_type: RecordType;
   recorded_at: string;
+  informed_at?: string | null;
+  effective_at?: string;
   work_date: string;
   latitude: number;
   longitude: number;
@@ -51,6 +54,7 @@ export interface TimeRecord {
   overtime_mode?: OvertimeMode | null;
   is_late_entry?: boolean;
   justification?: string | null;
+  approval_status?: ApprovalStatus;
 }
 
 export interface AdminRecord extends TimeRecord {
@@ -114,6 +118,7 @@ export interface AdminTimesheetDay {
   all_selfies_verified: boolean;
   has_late_entry?: boolean;
   justifications?: string;
+  pending_reviews?: number;
 }
 
 export interface AdminTimesheetResponse {

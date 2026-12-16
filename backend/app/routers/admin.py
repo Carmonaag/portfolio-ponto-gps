@@ -9,6 +9,7 @@ from app.deps import require_admin
 from app.models import TimeRecord, User, Workplace
 from app.schemas import (
     AdminRecordOut,
+    AdminRecordReviewRequest,
     AdminTimesheetDayOut,
     AdminTimesheetResponse,
     AdminTimesheetUserSummaryOut,
@@ -21,7 +22,12 @@ from app.schemas import (
 )
 from app.security import hash_password
 from app.spreadsheet import build_admin_timesheet_workbook
-from app.time_utils import aggregate_period_accounting, to_sao_paulo, today_sao_paulo
+from app.time_utils import (
+    aggregate_period_accounting,
+    effective_timestamp,
+    to_sao_paulo,
+    today_sao_paulo,
+)
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 ALLOWED_TIMESHEET_DAYS = {7, 30, 90}
@@ -102,22 +108,22 @@ def _compute_admin_timesheet(
                     user_name=u.name,
                     workplace_name=wp_name,
                     entrada_at=(
-                        to_sao_paulo(by_type["entrada"].recorded_at)
+                        to_sao_paulo(effective_timestamp(by_type["entrada"]))
                         if "entrada" in by_type
                         else None
                     ),
                     pausa_at=(
-                        to_sao_paulo(by_type["pausa"].recorded_at)
+                        to_sao_paulo(effective_timestamp(by_type["pausa"]))
                         if "pausa" in by_type
                         else None
                     ),
                     volta_at=(
-                        to_sao_paulo(by_type["volta"].recorded_at)
+                        to_sao_paulo(effective_timestamp(by_type["volta"]))
                         if "volta" in by_type
                         else None
                     ),
                     saida_at=(
-                        to_sao_paulo(by_type["saida"].recorded_at)
+                        to_sao_paulo(effective_timestamp(by_type["saida"]))
                         if "saida" in by_type
                         else None
                     ),
@@ -134,6 +140,9 @@ def _compute_admin_timesheet(
                         f"{r.record_type.capitalize()}: {r.justification}"
                         for r in day["records"]
                         if r.justification
+                    ),
+                    pending_reviews=sum(
+                        1 for r in day["records"] if r.approval_status == "pendente"
                     ),
                 )
             )
@@ -359,6 +368,30 @@ def list_team_records(
         .limit(bounded_limit)
     ).all()
     return [AdminRecordOut.from_orm_record(rec) for rec in records]
+
+
+@router.patch("/records/{record_id}/review", response_model=AdminRecordOut)
+def review_team_record(
+    record_id: int,
+    payload: AdminRecordReviewRequest,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    record = db.scalar(
+        select(TimeRecord)
+        .options(selectinload(TimeRecord.user), selectinload(TimeRecord.workplace))
+        .where(TimeRecord.id == record_id)
+    )
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Registro de ponto não encontrado.",
+        )
+
+    record.approval_status = payload.approval_status
+    db.commit()
+    db.refresh(record)
+    return AdminRecordOut.from_orm_record(record)
 
 
 @router.get("/timesheet", response_model=AdminTimesheetResponse)

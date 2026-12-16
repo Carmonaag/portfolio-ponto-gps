@@ -182,11 +182,19 @@ export function HistoryPage() {
                     {RECORD_TYPE_LABELS[rec.record_type]}
                   </span>
                   {rec.is_late_entry && (
-                    <span className="late-badge">Fora do horário</span>
+                    <span className="late-badge">
+                      Fora do horário ·{" "}
+                      {rec.approval_status === "aprovado"
+                        ? "Aprovado"
+                        : rec.approval_status === "rejeitado"
+                          ? "Rejeitado"
+                          : "Pendente"}
+                    </span>
                   )}
                   <p className="record-item__place">{rec.workplace_name}</p>
                   <p className="record-item__meta">
-                    {formatRecordDateTimePtBr(rec.recorded_at)}
+                    {formatRecordDateTimePtBr(rec.effective_at ?? rec.recorded_at)}
+                    {rec.informed_at ? " (horário informado)" : ""}
                   </p>
                   {rec.justification && (
                     <p className="justification-text">

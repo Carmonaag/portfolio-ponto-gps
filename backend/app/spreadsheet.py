@@ -113,6 +113,7 @@ def build_admin_timesheet_workbook(timesheet: AdminTimesheetResponse) -> bytes:
             "Selfies Verificadas",
             "Fora do Horário",
             "Justificativa",
+            "Revisão Admin",
         ]
     )
     _style_header(ws_daily, 1)
@@ -123,6 +124,7 @@ def build_admin_timesheet_workbook(timesheet: AdminTimesheetResponse) -> bytes:
         return to_sao_paulo(dt).strftime("%H:%M:%S")
 
     for row in timesheet.daily_rows:
+        review_label = "Pendente" if row.pending_reviews > 0 else "Aprovado"
         ws_daily.append(
             [
                 row.work_date.strftime("%d/%m/%Y"),
@@ -142,6 +144,7 @@ def build_admin_timesheet_workbook(timesheet: AdminTimesheetResponse) -> bytes:
                 "Sim" if row.all_selfies_verified else "Não",
                 "Sim" if row.has_late_entry else "Não",
                 row.justifications or "—",
+                review_label,
             ]
         )
 

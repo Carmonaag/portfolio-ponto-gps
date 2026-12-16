@@ -37,6 +37,8 @@ def ensure_schema_columns(target_engine: Engine) -> None:
             ("overtime_mode", "VARCHAR(20)"),
             ("is_late_entry", f"BOOLEAN NOT NULL DEFAULT {bool_false}"),
             ("justification", "TEXT"),
+            ("informed_at", ts_type),
+            ("approval_status", "VARCHAR(20) NOT NULL DEFAULT 'aprovado'"),
         ],
     }
 

@@ -24,13 +24,14 @@ Equipes presenciais e híbridas frequentemente enfrentam registros de ponto feit
 - **Cadastro e validação por selfie (`/`):** na primeira entrada, o funcionário cadastra sua selfie de referência (câmera ao vivo ou upload comprimido automaticamente); a partir daí, cada registro exige selfie compatível + GPS válido.
 - **Check-in por GPS (`/`):** leitura da posição atual, comparação com os locais vinculados, distância formatada (`m` até 999 m e `km` a partir de 1.000 m), precisão do GPS sem casas decimais excessivas, relógio e contadores em tempo real e data por extenso em `pt-BR`.
 - **Controles flexíveis de jornada:** escolha do intervalo de almoço/descanso (`30`, `45`, `60`, `90`, `120 min` ou personalizado de `15` a `240 min`) com previsão de retorno, e alternância entre **Banco de horas** e **Hora extra** para o excedente da jornada.
-- **Stepper e resumo do dia:** progresso das 4 etapas, tempo trabalhado, tempo em pausa, saldo de horas extras / banco de horas e lista dos registros do dia.
+- **Ponto fora do horário com justificativa:** caso esqueça de bater o ponto no horário, o funcionário pode marcar *"Esqueci de bater no horário"*, informar o horário real da ocorrência e enviar justificativa obrigatória em texto (registrada com trilha de auditoria do servidor e status de revisão).
+- **Stepper interativo e resumo do dia:** 4 botões de etapas com exibição da hora registrada/atual/prevista logo abaixo, tempo trabalhado, tempo em pausa, saldo de horas extras / banco de horas e lista dos registros do dia.
 - **Histórico com filtros e exportação (`/historico`):** filtros combináveis de período (`7`, `30` ou `90` dias, persistidos na sessão) e tipo (`Todos`, `Entrada`, `Pausa`, `Volta`, `Saída`), além de download em **CSV** (UTF-8 com BOM) respeitando o filtro ativo.
 - **Ajustes (`/ajustes`):** perfil, status da selfie e jornada diária, locais de trabalho vinculados (somente leitura), alternância real de tema (**Claro / Escuro / Sistema**) com persistência em `localStorage` e logout.
 
 ### Para o Administrador
 - **Planilha Excel (`.xlsx`) e Banco de Horas (`/admin`):** consolidação por funcionário e espelho diário com filtro de `7/30/90` dias e download em **Excel (`.xlsx`)** via `openpyxl` (`Resumo por Funcionario` e `Espelho Diario`).
-- **Gestão completa (`/admin`):** cadastro/remoção de locais de trabalho, cadastro de usuários, edição de carga diária, intervalo padrão e regime (`Banco de horas` / `Hora extra` / `Sem compensação`), vínculo funcionário × local e redefinição de selfie de referência.
+- **Gestão e aprovação (`/admin`):** cadastro/remoção de locais de trabalho, cadastro de usuários, edição de carga diária, intervalo padrão e regime (`Banco de horas` / `Hora extra` / `Sem compensação`), vínculo funcionário × local, redefinição de selfie e **aprovação/rejeição de justificativas fora do horário**.
 
 ---
 
