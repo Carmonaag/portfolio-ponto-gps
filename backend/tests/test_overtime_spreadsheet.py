@@ -181,3 +181,4 @@ def test_overtime_bank_accounting_and_admin_xlsx_export(
     ws_daily = wb["Espelho Diario"]
     assert ws_daily.max_row == 3  # header + 2 days
     assert ws_daily.cell(row=2, column=8).value == 30
+

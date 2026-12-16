@@ -102,26 +102,31 @@ export function SettingsPage() {
         </div>
 
         <div style={{ marginTop: "0.85rem" }}>
-          <SelfieCapture
-            capturedImage={newSelfie}
-            onCapture={setNewSelfie}
-            title={
-              user.has_selfie_enrolled
-                ? "Atualizar selfie de referência"
-                : "Cadastrar primeira selfie"
-            }
-            helperText="Use uma foto bem iluminada do rosto."
-          />
-          {newSelfie && (
-            <button
-              type="button"
-              className="btn-primary btn-sm btn-block"
-              style={{ marginTop: "0.6rem" }}
-              disabled={savingSelfie}
-              onClick={() => void handleUpdateSelfie()}
-            >
-              {savingSelfie ? "Salvando..." : "Salvar nova selfie de referência"}
-            </button>
+          {user.has_selfie_enrolled ? (
+            <p className="location-card__hint">
+              Sua selfie de referência está ativa. Por segurança, somente um
+              administrador pode redefini-la caso precise cadastrar uma nova foto.
+            </p>
+          ) : (
+            <>
+              <SelfieCapture
+                capturedImage={newSelfie}
+                onCapture={setNewSelfie}
+                title="Cadastrar primeira selfie"
+                helperText="Use uma foto bem iluminada do rosto."
+              />
+              {newSelfie && (
+                <button
+                  type="button"
+                  className="btn-primary btn-sm btn-block"
+                  style={{ marginTop: "0.6rem" }}
+                  disabled={savingSelfie}
+                  onClick={() => void handleUpdateSelfie()}
+                >
+                  {savingSelfie ? "Salvando..." : "Salvar selfie de referência"}
+                </button>
+              )}
+            </>
           )}
           {selfieFeedback && (
             <p className="inline-alert inline-alert--success" style={{ marginTop: "0.6rem" }}>

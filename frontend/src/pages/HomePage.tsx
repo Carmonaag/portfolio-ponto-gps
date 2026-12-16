@@ -97,6 +97,27 @@ export function HomePage() {
     void refreshGps();
   }, [loadToday, refreshGps]);
 
+  const summaryStatus = summary?.status;
+
+  useEffect(() => {
+    if (summaryStatus !== "trabalhando" && summaryStatus !== "em_pausa") {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setSummary((prev) => {
+        if (!prev) return prev;
+        if (prev.status === "trabalhando") {
+          return { ...prev, worked_seconds: prev.worked_seconds + 1 };
+        }
+        if (prev.status === "em_pausa") {
+          return { ...prev, pause_seconds: prev.pause_seconds + 1 };
+        }
+        return prev;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [summaryStatus]);
+
   const evaluation: GeoEvaluation = useMemo(() => {
     const workplaces = user?.workplaces ?? [];
     if (workplaces.length === 0) {

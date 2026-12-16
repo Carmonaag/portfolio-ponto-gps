@@ -146,3 +146,4 @@ def build_admin_timesheet_workbook(timesheet: AdminTimesheetResponse) -> bytes:
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+

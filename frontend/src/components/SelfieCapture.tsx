@@ -89,14 +89,66 @@ export function SelfieCapture({
     onCapture(dataUrl);
   };
 
+  const compressImageDataUrl = (rawDataUrl: string): Promise<string> => {
+    return new Promise((resolve) => {
+      const probe = document.createElement("canvas");
+      if (!probe.getContext("2d")) {
+        resolve(rawDataUrl);
+        return;
+      }
+
+      let settled = false;
+      const finish = (result: string) => {
+        if (!settled) {
+          settled = true;
+          resolve(result);
+        }
+      };
+
+      const fallbackTimer = window.setTimeout(() => finish(rawDataUrl), 500);
+      const img = new Image();
+      img.onload = () => {
+        window.clearTimeout(fallbackTimer);
+        const maxSide = 480;
+        const width = img.naturalWidth || img.width;
+        const height = img.naturalHeight || img.height;
+        if (!width || !height) {
+          finish(rawDataUrl);
+          return;
+        }
+        const scale = Math.min(1, maxSide / Math.max(width, height));
+        const targetW = Math.max(1, Math.round(width * scale));
+        const targetH = Math.max(1, Math.round(height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          finish(rawDataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        finish(canvas.toDataURL("image/jpeg", 0.85));
+      };
+      img.onerror = () => {
+        window.clearTimeout(fallbackTimer);
+        finish(rawDataUrl);
+      };
+      img.src = rawDataUrl;
+    });
+  };
+
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") {
-        stopCamera();
-        onCapture(reader.result);
+        const raw = reader.result;
+        void compressImageDataUrl(raw).then((compressed) => {
+          stopCamera();
+          onCapture(compressed);
+        });
       }
     };
     reader.readAsDataURL(file);
@@ -189,3 +241,4 @@ export function SelfieCapture({
     </div>
   );
 }
+

@@ -18,6 +18,8 @@ def _make_blank_image_b64() -> str:
 def test_enroll_first_selfie_then_verify_and_block_mismatch(
     client: TestClient,
     unenrolled_headers: dict[str, str],
+    admin_headers: dict[str, str],
+    unenrolled_employee_user,
     workplace: Workplace,
 ):
     selfie_person_a = make_test_selfie_b64(seed=1)
@@ -55,6 +57,15 @@ def test_enroll_first_selfie_then_verify_and_block_mismatch(
     assert r_enroll.status_code == 200
     assert r_enroll.json()["user"]["has_selfie_enrolled"] is True
 
+    # 3b. Re-enrolling by the employee themselves is blocked with 403
+    r_reenroll = client.post(
+        "/api/auth/selfie/enroll",
+        headers=unenrolled_headers,
+        json={"image_base64": selfie_person_b},
+    )
+    assert r_reenroll.status_code == 403
+    assert "administrador" in r_reenroll.json()["detail"]
+
     # 4. Mismatched selfie is blocked with 403
     r_mismatch = client.post(
         "/api/records",
@@ -85,3 +96,20 @@ def test_enroll_first_selfie_then_verify_and_block_mismatch(
     assert r_ok.status_code == 201
     assert r_ok.json()["record"]["selfie_verified"] is True
     assert r_ok.json()["record"]["selfie_similarity"] >= 0.72
+
+    # 6. Admin reset allows new enrollment
+    r_reset = client.delete(
+        f"/api/admin/users/{unenrolled_employee_user.id}/selfie",
+        headers=admin_headers,
+    )
+    assert r_reset.status_code == 200
+    assert r_reset.json()["has_selfie_enrolled"] is False
+
+    r_enroll_again = client.post(
+        "/api/auth/selfie/enroll",
+        headers=unenrolled_headers,
+        json={"image_base64": selfie_person_b},
+    )
+    assert r_enroll_again.status_code == 200
+    assert r_enroll_again.json()["user"]["has_selfie_enrolled"] is True
+

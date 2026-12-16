@@ -172,22 +172,45 @@ export function AdminPage() {
     }
   };
 
-  const handleUpdateSchedule = async (user: User, nextMode: OvertimeMode) => {
+  const handleUpdateSchedule = async (
+    user: User,
+    overrides?: Partial<Pick<User, "daily_workload_minutes" | "default_lunch_minutes" | "overtime_mode">>,
+  ) => {
     setMessage(null);
+    const payload = {
+      daily_workload_minutes: Math.max(
+        60,
+        Math.min(720, overrides?.daily_workload_minutes ?? user.daily_workload_minutes),
+      ),
+      default_lunch_minutes: Math.max(
+        15,
+        Math.min(240, overrides?.default_lunch_minutes ?? user.default_lunch_minutes),
+      ),
+      overtime_mode: overrides?.overtime_mode ?? user.overtime_mode,
+    };
     try {
-      const updated = await updateAdminUserScheduleApi(user.id, {
-        daily_workload_minutes: user.daily_workload_minutes,
-        default_lunch_minutes: user.default_lunch_minutes,
-        overtime_mode: nextMode,
-      });
+      const updated = await updateAdminUserScheduleApi(user.id, payload);
       setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      await refreshUser();
       await loadAll(tsDays);
+      setMessage({ type: "success", text: `Jornada de "${updated.name}" atualizada.` });
     } catch (err) {
       setMessage({
         type: "error",
-        text: err instanceof ApiError ? err.message : "Erro ao atualizar regime.",
+        text: err instanceof ApiError ? err.message : "Erro ao atualizar jornada.",
       });
     }
+  };
+
+  const handleLocalScheduleField = (
+    userId: number,
+    field: "daily_workload_minutes" | "default_lunch_minutes",
+    value: number,
+  ) => {
+    if (Number.isNaN(value)) return;
+    setUsers((prev) =>
+      prev.map((u) => (u.id === userId ? { ...u, [field]: value } : u)),
+    );
   };
 
   const handleResetSelfie = async (user: User) => {
@@ -525,13 +548,59 @@ export function AdminPage() {
                     {u.has_selfie_enrolled ? "Selfie cadastrada" : "Sem selfie"}
                   </p>
 
+                  <div className="form-row-3" style={{ marginTop: "0.25rem" }}>
+                    <div className="field">
+                      <label htmlFor={`wl-${u.id}`}>Carga (min/dia)</label>
+                      <input
+                        id={`wl-${u.id}`}
+                        type="number"
+                        min={60}
+                        max={720}
+                        value={u.daily_workload_minutes}
+                        onChange={(e) =>
+                          handleLocalScheduleField(
+                            u.id,
+                            "daily_workload_minutes",
+                            Number(e.target.value),
+                          )
+                        }
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`ln-${u.id}`}>Almoço (min)</label>
+                      <input
+                        id={`ln-${u.id}`}
+                        type="number"
+                        min={15}
+                        max={240}
+                        value={u.default_lunch_minutes}
+                        onChange={(e) =>
+                          handleLocalScheduleField(
+                            u.id,
+                            "default_lunch_minutes",
+                            Number(e.target.value),
+                          )
+                        }
+                      />
+                    </div>
+                    <div className="field" style={{ justifyContent: "flex-end" }}>
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        onClick={() => void handleUpdateSchedule(u)}
+                      >
+                        Salvar jornada
+                      </button>
+                    </div>
+                  </div>
+
                   <div className="chip-row">
                     {(["banco_horas", "hora_extra", "nenhum"] as const).map((mode) => (
                       <button
                         key={mode}
                         type="button"
                         className={`chip ${u.overtime_mode === mode ? "is-active" : ""}`}
-                        onClick={() => void handleUpdateSchedule(u, mode)}
+                        onClick={() => void handleUpdateSchedule(u, { overtime_mode: mode })}
                       >
                         {OVERTIME_MODE_LABELS[mode]}
                       </button>

@@ -47,6 +47,15 @@ def enroll_selfie(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if current_user.selfie_descriptor:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Sua selfie de referência já está cadastrada. "
+                "Solicite ao administrador para redefinir."
+            ),
+        )
+
     try:
         thumb_b64, descriptor = extract_selfie_profile(payload.image_base64)
     except ValueError as exc:
