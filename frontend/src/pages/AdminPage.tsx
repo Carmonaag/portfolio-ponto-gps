@@ -130,14 +130,21 @@ export function AdminPage() {
     }
   };
 
-  const handleDeleteWorkplace = async (id: number) => {
+  const handleDeleteWorkplace = async (workplace: Workplace) => {
+    if (
+      !window.confirm(
+        `Remover o local "${workplace.name}"? Os registros de ponto vinculados a ele também serão excluídos.`,
+      )
+    ) {
+      return;
+    }
     setMessage(null);
     try {
-      await deleteAdminWorkplaceApi(id);
-      setWorkplaces((prev) => prev.filter((wp) => wp.id !== id));
+      await deleteAdminWorkplaceApi(workplace.id);
+      setWorkplaces((prev) => prev.filter((wp) => wp.id !== workplace.id));
       await loadAll(tsDays);
       await refreshUser();
-      setMessage({ type: "success", text: "Local removido." });
+      setMessage({ type: "success", text: `Local "${workplace.name}" removido.` });
     } catch (err) {
       setMessage({
         type: "error",
@@ -293,6 +300,13 @@ export function AdminPage() {
   };
 
   const handleDeleteUser = async (targetUser: User) => {
+    if (
+      !window.confirm(
+        `Remover o usuário "${targetUser.name}" (${targetUser.email})? Todos os seus registros de ponto serão excluídos.`,
+      )
+    ) {
+      return;
+    }
     setMessage(null);
     try {
       await deleteAdminUserApi(targetUser.id);
@@ -465,7 +479,7 @@ export function AdminPage() {
                     type="button"
                     className="icon-btn icon-btn--danger"
                     aria-label={`Excluir ${wp.name}`}
-                    onClick={() => void handleDeleteWorkplace(wp.id)}
+                    onClick={() => void handleDeleteWorkplace(wp)}
                   >
                     <Trash2 size={16} aria-hidden="true" />
                   </button>
