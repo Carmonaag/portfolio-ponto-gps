@@ -63,6 +63,7 @@ export interface AdminRecord extends TimeRecord {
 }
 
 export interface JourneySummary {
+  work_date?: string;
   status: JourneyStatus;
   next_action: RecordType | null;
   worked_seconds: number;

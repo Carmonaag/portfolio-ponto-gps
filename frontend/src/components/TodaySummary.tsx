@@ -8,6 +8,7 @@ interface TodaySummaryProps {
   cumulativeBankSeconds: number;
   overtimeMode: OvertimeMode;
   recordsCount: number;
+  isToday?: boolean;
 }
 
 export function TodaySummary({
@@ -17,11 +18,14 @@ export function TodaySummary({
   cumulativeBankSeconds,
   overtimeMode,
   recordsCount,
+  isToday = true,
 }: TodaySummaryProps) {
   return (
     <section className="summary-grid summary-grid--4" aria-label="Resumo do dia">
       <div className="card summary-tile">
-        <span className="summary-tile__label">Trabalhado hoje</span>
+        <span className="summary-tile__label">
+          {isToday ? "Trabalhado hoje" : "Trabalhado no dia"}
+        </span>
         <strong className="summary-tile__value">{formatDuration(workedSeconds)}</strong>
       </div>
       <div className="card summary-tile">
@@ -30,7 +34,11 @@ export function TodaySummary({
       </div>
       <div className="card summary-tile">
         <span className="summary-tile__label">
-          {overtimeMode === "hora_extra" ? "Extras hoje" : "Saldo banco"}
+          {overtimeMode === "hora_extra"
+            ? isToday
+              ? "Extras hoje"
+              : "Extras no dia"
+            : "Saldo banco"}
         </span>
         <strong className="summary-tile__value">
           {overtimeMode === "hora_extra"

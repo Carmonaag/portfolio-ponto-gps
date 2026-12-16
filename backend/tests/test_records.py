@@ -321,3 +321,63 @@ def test_late_entry_requires_justification_and_allows_forgotten_punch(
     )
     assert review_resp.status_code == 200
     assert review_resp.json()["approval_status"] == "aprovado"
+
+
+def test_query_records_by_specific_work_date(
+    client: TestClient,
+    db_session,
+    employee_user,
+    employee_headers: dict[str, str],
+    workplace: Workplace,
+):
+    from app.models import TimeRecord
+    from app.time_utils import today_sao_paulo
+
+    yesterday_utc = datetime.now(UTC) - timedelta(days=1)
+    y_date = today_sao_paulo(yesterday_utc)
+
+    db_session.add_all(
+        [
+            TimeRecord(
+                user_id=employee_user.id,
+                workplace_id=workplace.id,
+                record_type="entrada",
+                recorded_at=yesterday_utc,
+                work_date=y_date,
+                latitude=workplace.latitude,
+                longitude=workplace.longitude,
+                distance_meters=5.0,
+                gps_accuracy_meters=10.0,
+                within_radius=True,
+                selfie_verified=True,
+            ),
+            TimeRecord(
+                user_id=employee_user.id,
+                workplace_id=workplace.id,
+                record_type="saida",
+                recorded_at=yesterday_utc + timedelta(hours=4),
+                work_date=y_date,
+                latitude=workplace.latitude,
+                longitude=workplace.longitude,
+                distance_meters=5.0,
+                gps_accuracy_meters=10.0,
+                within_radius=True,
+                selfie_verified=True,
+            ),
+        ]
+    )
+    db_session.commit()
+
+    resp_y = client.get(
+        f"/api/records/today?work_date={y_date.isoformat()}",
+        headers=employee_headers,
+    )
+    assert resp_y.status_code == 200
+    data_y = resp_y.json()
+    assert data_y["work_date"] == y_date.isoformat()
+    assert data_y["records_count"] == 2
+    assert data_y["worked_seconds"] == 4 * 3600
+
+    resp_today = client.get("/api/records/today", headers=employee_headers)
+    assert resp_today.status_code == 200
+    assert resp_today.json()["records_count"] == 0

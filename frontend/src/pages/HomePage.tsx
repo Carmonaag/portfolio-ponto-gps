@@ -1,4 +1,4 @@
-import { RefreshCw, UserCheck } from "lucide-react";
+import { ChevronLeft, ChevronRight, RefreshCw, UserCheck } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ClockCard } from "../components/ClockCard";
 import { JourneyStepper } from "../components/JourneyStepper";
@@ -17,8 +17,11 @@ import {
 import {
   formatAccuracy,
   formatDistance,
+  formatIsoDatePtBr,
   formatTimeShortPtBr,
+  getTodayIsoSaoPaulo,
   RECORD_TYPE_LABELS,
+  shiftIsoDate,
 } from "../lib/format";
 import {
   findNearestWorkplace,
@@ -58,6 +61,11 @@ export function HomePage() {
     formatTimeShortPtBr(new Date().toISOString()),
   );
   const [justification, setJustification] = useState("");
+
+  const [todayIso, setTodayIso] = useState<string>(() => getTodayIsoSaoPaulo());
+  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayIsoSaoPaulo());
+  const [daySummary, setDaySummary] = useState<JourneySummary | null>(null);
+  const [dayLoading, setDayLoading] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -102,6 +110,43 @@ export function HomePage() {
     void loadToday();
     void refreshGps();
   }, [loadToday, refreshGps]);
+
+  // Automatic rollover at midnight (America/Sao_Paulo)
+  useEffect(() => {
+    const rolloverTimer = window.setInterval(() => {
+      const currentDay = getTodayIsoSaoPaulo();
+      if (currentDay !== todayIso) {
+        setTodayIso(currentDay);
+        setSelectedDate((prev) => (prev === todayIso ? currentDay : prev));
+        void loadToday();
+      }
+    }, 30_000);
+    return () => window.clearInterval(rolloverTimer);
+  }, [todayIso, loadToday]);
+
+  // Load selected historical date when user navigates days
+  useEffect(() => {
+    if (selectedDate === todayIso) {
+      setDaySummary(null);
+      setDayLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setDayLoading(true);
+    void fetchTodayApi(selectedDate)
+      .then((data) => {
+        if (!cancelled) setDaySummary(data);
+      })
+      .catch(() => {
+        if (!cancelled) setDaySummary(null);
+      })
+      .finally(() => {
+        if (!cancelled) setDayLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDate, todayIso]);
 
   const summaryStatus = summary?.status;
 
@@ -464,67 +509,136 @@ export function HomePage() {
               }}
             />
 
-            <TodaySummary
-              workedSeconds={summary.worked_seconds}
-              pauseSeconds={summary.pause_seconds}
-              overtimeSeconds={summary.overtime_seconds}
-              cumulativeBankSeconds={summary.cumulative_bank_seconds}
-              overtimeMode={overtimeMode}
-              recordsCount={summary.records_count}
-            />
-
-            <section className="card" aria-label="Registros de hoje">
-              <h2 className="section-title">Registros de hoje</h2>
-              {summary.records.length === 0 ? (
-                <p className="empty-text">Nenhum registro ainda hoje.</p>
-              ) : (
-                <ul className="record-list">
-                  {summary.records.map((rec) => (
-                    <li key={rec.id} className="record-item">
-                      <div>
-                        <span className={`type-badge type-badge--${rec.record_type}`}>
-                          {RECORD_TYPE_LABELS[rec.record_type]}
-                        </span>
-                        {rec.is_late_entry && (
-                          <span className="late-badge">
-                            Fora do horário ·{" "}
-                            {rec.approval_status === "aprovado"
-                              ? "Aprovado"
-                              : rec.approval_status === "rejeitado"
-                                ? "Rejeitado"
-                                : "Pendente"}
-                          </span>
-                        )}
-                        <p className="record-item__place">{rec.workplace_name}</p>
-                        <p className="record-item__meta">
-                          {rec.selfie_verified ? "Selfie validada" : "Sem selfie"}
-                          {rec.planned_break_minutes
-                            ? ` · Intervalo ${rec.planned_break_minutes} min`
-                            : ""}
-                          {rec.informed_at
-                            ? ` · Informado ${formatTimeShortPtBr(rec.informed_at)}`
-                            : ""}
-                        </p>
-                        {rec.justification && (
-                          <p className="justification-text">
-                            Justificativa: {rec.justification}
-                          </p>
-                        )}
-                      </div>
-                      <div className="record-item__right">
-                        <strong className="record-item__time">
-                          {formatTimeShortPtBr(rec.effective_at ?? rec.recorded_at)}
-                        </strong>
-                        <span className="record-item__meta">
-                          {formatDistance(rec.distance_meters)} ·{" "}
-                          {formatAccuracy(rec.gps_accuracy_meters)}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+            <div className="day-nav" role="region" aria-label="Navegação por dia dos registros">
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Dia anterior"
+                onClick={() => setSelectedDate((prev) => shiftIsoDate(prev, -1))}
+              >
+                <ChevronLeft size={18} aria-hidden="true" />
+              </button>
+              <input
+                type="date"
+                className="day-nav__input"
+                aria-label="Selecionar data dos registros"
+                max={todayIso}
+                value={selectedDate}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    setSelectedDate(e.target.value > todayIso ? todayIso : e.target.value);
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Próximo dia"
+                disabled={selectedDate >= todayIso}
+                onClick={() =>
+                  setSelectedDate((prev) => {
+                    const next = shiftIsoDate(prev, 1);
+                    return next > todayIso ? todayIso : next;
+                  })
+                }
+              >
+                <ChevronRight size={18} aria-hidden="true" />
+              </button>
+              {selectedDate !== todayIso && (
+                <button
+                  type="button"
+                  className="chip is-active"
+                  onClick={() => setSelectedDate(todayIso)}
+                >
+                  Hoje
+                </button>
               )}
-            </section>
+            </div>
+
+            {(() => {
+              const isViewingToday = selectedDate === todayIso;
+              const activeDaySummary = isViewingToday ? summary : (daySummary ?? summary);
+              const activeMode = isViewingToday ? overtimeMode : activeDaySummary.overtime_mode;
+              return (
+                <>
+                  <TodaySummary
+                    workedSeconds={activeDaySummary.worked_seconds}
+                    pauseSeconds={activeDaySummary.pause_seconds}
+                    overtimeSeconds={activeDaySummary.overtime_seconds}
+                    cumulativeBankSeconds={activeDaySummary.cumulative_bank_seconds}
+                    overtimeMode={activeMode}
+                    recordsCount={activeDaySummary.records_count}
+                    isToday={isViewingToday}
+                  />
+
+                  <section className="card" aria-label="Registros do dia">
+                    <h2 className="section-title">
+                      {isViewingToday
+                        ? "Registros de hoje"
+                        : `Registros de ${formatIsoDatePtBr(selectedDate)}`}
+                    </h2>
+                    {dayLoading ? (
+                      <div className="loading-box" role="status">
+                        <span className="spinner" aria-hidden="true" />
+                        <span>Carregando registros do dia...</span>
+                      </div>
+                    ) : activeDaySummary.records.length === 0 ? (
+                      <p className="empty-text">
+                        {isViewingToday
+                          ? "Nenhum registro ainda hoje."
+                          : `Nenhum registro em ${formatIsoDatePtBr(selectedDate)}.`}
+                      </p>
+                    ) : (
+                      <ul className="record-list">
+                        {activeDaySummary.records.map((rec) => (
+                          <li key={rec.id} className="record-item">
+                            <div>
+                              <span className={`type-badge type-badge--${rec.record_type}`}>
+                                {RECORD_TYPE_LABELS[rec.record_type]}
+                              </span>
+                              {rec.is_late_entry && (
+                                <span className="late-badge">
+                                  Fora do horário ·{" "}
+                                  {rec.approval_status === "aprovado"
+                                    ? "Aprovado"
+                                    : rec.approval_status === "rejeitado"
+                                      ? "Rejeitado"
+                                      : "Pendente"}
+                                </span>
+                              )}
+                              <p className="record-item__place">{rec.workplace_name}</p>
+                              <p className="record-item__meta">
+                                {rec.selfie_verified ? "Selfie validada" : "Sem selfie"}
+                                {rec.planned_break_minutes
+                                  ? ` · Intervalo ${rec.planned_break_minutes} min`
+                                  : ""}
+                                {rec.informed_at
+                                  ? ` · Informado ${formatTimeShortPtBr(rec.informed_at)}`
+                                  : ""}
+                              </p>
+                              {rec.justification && (
+                                <p className="justification-text">
+                                  Justificativa: {rec.justification}
+                                </p>
+                              )}
+                            </div>
+                            <div className="record-item__right">
+                              <strong className="record-item__time">
+                                {formatTimeShortPtBr(rec.effective_at ?? rec.recorded_at)}
+                              </strong>
+                              <span className="record-item__meta">
+                                {formatDistance(rec.distance_meters)} ·{" "}
+                                {formatAccuracy(rec.gps_accuracy_meters)}
+                              </span>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                </>
+              );
+            })()}
           </>
         )
       )}

@@ -175,6 +175,7 @@ class TimeRecordOut(BaseModel):
 
 
 class JourneySummaryOut(BaseModel):
+    work_date: date
     status: JourneyStatus
     next_action: RecordType | None
     worked_seconds: int

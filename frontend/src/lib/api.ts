@@ -120,8 +120,9 @@ export function logoutApi(): Promise<{ message: string }> {
   return apiFetch<{ message: string }>("/auth/logout", { method: "POST" });
 }
 
-export function fetchTodayApi(): Promise<JourneySummary> {
-  return apiFetch<JourneySummary>("/records/today");
+export function fetchTodayApi(workDate?: string): Promise<JourneySummary> {
+  const query = workDate ? `?work_date=${encodeURIComponent(workDate)}` : "";
+  return apiFetch<JourneySummary>(`/records/today${query}`);
 }
 
 export function createRecordApi(payload: {

@@ -1,6 +1,6 @@
 import csv
 import io
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
@@ -28,6 +28,7 @@ from app.time_utils import (
     SAO_PAULO_TZ,
     aggregate_period_accounting,
     compute_daily_accounting,
+    effective_timestamp,
     ensure_utc,
     server_now_utc,
     to_sao_paulo,
@@ -40,25 +41,34 @@ ALLOWED_HISTORY_DAYS = {7, 30, 90}
 ALLOWED_FILTER_TYPES = {"todos", *JOURNEY_SEQUENCE}
 
 
-def _build_today_summary(db: Session, user: User) -> JourneySummaryOut:
+def _build_today_summary(
+    db: Session,
+    user: User,
+    target_date: date | None = None,
+) -> JourneySummaryOut:
     now_utc = server_now_utc()
-    work_date = today_sao_paulo(now_utc)
-    today_records = list(
+    today_sp = today_sao_paulo(now_utc)
+    work_date = target_date or today_sp
+    day_records = list(
         db.scalars(
             select(TimeRecord)
             .where(TimeRecord.user_id == user.id, TimeRecord.work_date == work_date)
             .order_by(TimeRecord.recorded_at.asc())
         ).all()
     )
+    effective_now = now_utc
+    if work_date < today_sp and day_records:
+        effective_now = effective_timestamp(max(day_records, key=effective_timestamp))
+
     daily = compute_daily_accounting(
-        today_records,
+        day_records,
         daily_workload_minutes=user.daily_workload_minutes,
         default_overtime_mode=user.overtime_mode,
         default_lunch_minutes=user.default_lunch_minutes,
-        now_utc=now_utc,
+        now_utc=effective_now,
     )
 
-    period_start = work_date - timedelta(days=29)
+    period_start = today_sp - timedelta(days=29)
     period_records = list(
         db.scalars(
             select(TimeRecord)
@@ -74,7 +84,9 @@ def _build_today_summary(db: Session, user: User) -> JourneySummaryOut:
         now_utc=now_utc,
     )
 
+    ordered_day_records = sorted(day_records, key=effective_timestamp)
     return JourneySummaryOut(
+        work_date=work_date,
         status=daily["status"],
         next_action=daily["next_action"],
         worked_seconds=daily["worked_seconds"],
@@ -88,7 +100,7 @@ def _build_today_summary(db: Session, user: User) -> JourneySummaryOut:
         planned_break_minutes=daily["planned_break_minutes"],
         records_count=daily["records_count"],
         server_time=to_sao_paulo(now_utc),
-        records=[TimeRecordOut.from_orm_record(rec) for rec in today_records],
+        records=[TimeRecordOut.from_orm_record(rec) for rec in ordered_day_records],
     )
 
 
@@ -125,10 +137,11 @@ def _query_history_records(
 
 @router.get("/today", response_model=JourneySummaryOut)
 def get_today_records(
+    work_date: date | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return _build_today_summary(db, current_user)
+    return _build_today_summary(db, current_user, target_date=work_date)
 
 
 @router.post("", response_model=PunchCreateResponse, status_code=status.HTTP_201_CREATED)

@@ -332,4 +332,57 @@ describe("HomePage selfie, geofence, flexible lunch, and journey", () => {
       screen.getByText(/Justificativa: Esqueci de bater no início do almoço\./i),
     ).toBeInTheDocument();
   });
+
+  it("navigates to previous day and updates summary and records list for that day", async () => {
+    const user = userEvent.setup();
+    const fetchSpy = vi
+      .spyOn(api, "fetchTodayApi")
+      .mockResolvedValueOnce(baseSummary)
+      .mockResolvedValueOnce({
+        ...baseSummary,
+        status: "concluido",
+        next_action: null,
+        worked_seconds: 8 * 3600,
+        pause_seconds: 3600,
+        records_count: 4,
+        records: [
+          {
+            id: 99,
+            user_id: 2,
+            workplace_id: 1,
+            workplace_name: "Escritório Central",
+            record_type: "entrada",
+            recorded_at: "2026-12-15T09:00:00-03:00",
+            effective_at: "2026-12-15T09:00:00-03:00",
+            work_date: "2026-12-15",
+            latitude: -23.5613,
+            longitude: -46.6565,
+            distance_meters: 10,
+            gps_accuracy_meters: 10,
+            within_radius: true,
+            selfie_verified: true,
+          },
+        ],
+      });
+
+    vi.spyOn(geo, "getCurrentPositionAsync").mockResolvedValue({
+      latitude: -23.5613,
+      longitude: -46.6565,
+      accuracy: 10,
+      timestamp: Date.now(),
+    });
+
+    render(<HomePage />);
+    expect(await screen.findByText("Nenhum registro ainda hoje.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Dia anterior" }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+    expect(await screen.findByText("Trabalhado no dia")).toBeInTheDocument();
+    expect(screen.getByText("8h 00min")).toBeInTheDocument();
+    expect(screen.getByText("4 / 4")).toBeInTheDocument();
+    expect(screen.getByText("09:00")).toBeInTheDocument();
+  });
 });
