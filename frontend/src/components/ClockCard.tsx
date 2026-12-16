@@ -1,18 +1,21 @@
-import { CheckCircle2, Coffee, LogIn, LogOut, Play } from "lucide-react";
+import { CheckCircle2, ClockAlert, Coffee, LogIn, LogOut, Play } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   formatClockPtBr,
   formatLongDatePtBr,
   formatTimeShortPtBr,
   JOURNEY_STATUS_LABELS,
+  RECORD_TYPE_LABELS,
 } from "../lib/format";
 import type { JourneyStatus, OvertimeMode, RecordType } from "../types";
 
 const BREAK_PRESETS = [30, 45, 60, 90, 120];
+const ALL_STAGES: RecordType[] = ["entrada", "pausa", "volta", "saida"];
 
 interface ClockCardProps {
   journeyStatus: JourneyStatus;
   nextAction: RecordType | null;
+  recordedTypes: RecordType[];
   canPunch: boolean;
   submitting: boolean;
   blockReason: string | null;
@@ -21,6 +24,12 @@ interface ClockCardProps {
   onChangeLunchMinutes: (minutes: number) => void;
   overtimeMode: OvertimeMode;
   onChangeOvertimeMode: (mode: "banco_horas" | "hora_extra") => void;
+  isLateEntry: boolean;
+  onToggleLateEntry: (enabled: boolean) => void;
+  selectedRecordType: RecordType;
+  onSelectRecordType: (type: RecordType) => void;
+  justification: string;
+  onChangeJustification: (text: string) => void;
   pauseStartedAt?: string | null;
   onPunch: (recordType: RecordType) => void;
 }
@@ -28,6 +37,7 @@ interface ClockCardProps {
 export function ClockCard({
   journeyStatus,
   nextAction,
+  recordedTypes,
   canPunch,
   submitting,
   blockReason,
@@ -36,6 +46,12 @@ export function ClockCard({
   onChangeLunchMinutes,
   overtimeMode,
   onChangeOvertimeMode,
+  isLateEntry,
+  onToggleLateEntry,
+  selectedRecordType,
+  onSelectRecordType,
+  justification,
+  onChangeJustification,
   pauseStartedAt,
   onPunch,
 }: ClockCardProps) {
@@ -45,6 +61,14 @@ export function ClockCard({
     const id = window.setInterval(() => setNow(new Date()), 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  const remainingStages = ALL_STAGES.filter((s) => !recordedTypes.includes(s));
+  const activeAction: RecordType | null =
+    isLateEntry && remainingStages.length > 0
+      ? remainingStages.includes(selectedRecordType)
+        ? selectedRecordType
+        : remainingStages[0]
+      : nextAction;
 
   const getActionMeta = (action: RecordType) => {
     switch (action) {
@@ -63,7 +87,7 @@ export function ClockCard({
     }
   };
 
-  const actionMeta = nextAction ? getActionMeta(nextAction) : null;
+  const actionMeta = activeAction ? getActionMeta(activeAction) : null;
   const ActionIcon = actionMeta ? actionMeta.Icon : CheckCircle2;
 
   const expectedReturnTime =
@@ -72,6 +96,8 @@ export function ClockCard({
           new Date(new Date(pauseStartedAt).getTime() + lunchMinutes * 60_000).toISOString(),
         )
       : null;
+
+  const justificationOk = !isLateEntry || justification.trim().length >= 5;
 
   return (
     <section className="card clock-card" aria-label="Relógio e registro de ponto">
@@ -86,7 +112,7 @@ export function ClockCard({
         <p className="clock-display__date">{formatLongDatePtBr(now)}</p>
       </div>
 
-      {nextAction && (
+      {remainingStages.length > 0 && (
         <div className="flexible-controls">
           <div className="flexible-group">
             <span className="flexible-group__label">
@@ -151,18 +177,76 @@ export function ClockCard({
               </button>
             </div>
           </div>
+
+          <div className="late-entry-box">
+            <label className="late-entry-toggle">
+              <input
+                type="checkbox"
+                checked={isLateEntry}
+                onChange={(e) => onToggleLateEntry(e.target.checked)}
+              />
+              <ClockAlert size={16} aria-hidden="true" />
+              <span>Esqueci de bater no horário (justificar registro)</span>
+            </label>
+
+            {isLateEntry && (
+              <div className="late-entry-fields">
+                <div className="flexible-group">
+                  <span className="flexible-group__label">Etapa a registrar agora</span>
+                  <div className="chip-row" role="group" aria-label="Selecionar etapa atrasada">
+                    {remainingStages.map((stage) => (
+                      <button
+                        key={stage}
+                        type="button"
+                        className={`chip ${activeAction === stage ? "is-active" : ""}`}
+                        aria-pressed={activeAction === stage}
+                        onClick={() => onSelectRecordType(stage)}
+                      >
+                        {RECORD_TYPE_LABELS[stage]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="late-justification">
+                    Justificativa (obrigatória para ponto fora do horário)
+                  </label>
+                  <textarea
+                    id="late-justification"
+                    rows={3}
+                    maxLength={500}
+                    required
+                    aria-label="Justificativa do ponto fora do horário"
+                    placeholder="Ex.: Esqueci de registrar no início do expediente e estou regularizando agora."
+                    value={justification}
+                    onChange={(e) => onChangeJustification(e.target.value)}
+                  />
+                  <span className="record-item__meta">
+                    {justification.trim().length}/500 caracteres (mínimo 5)
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
-      {actionMeta && nextAction ? (
+      {actionMeta && activeAction ? (
         <button
           type="button"
           className={`punch-btn punch-btn--${actionMeta.variant}`}
-          disabled={!canPunch || submitting}
-          onClick={() => onPunch(nextAction)}
+          disabled={!canPunch || !justificationOk || submitting}
+          onClick={() => onPunch(activeAction)}
         >
           <ActionIcon size={22} aria-hidden="true" />
-          <span>{submitting ? "Registrando..." : actionMeta.label}</span>
+          <span>
+            {submitting
+              ? "Registrando..."
+              : isLateEntry
+                ? `${actionMeta.label} (Fora do horário)`
+                : actionMeta.label}
+          </span>
         </button>
       ) : (
         <button type="button" className="punch-btn punch-btn--done" disabled>
@@ -171,7 +255,7 @@ export function ClockCard({
         </button>
       )}
 
-      {!canPunch && blockReason && nextAction && (
+      {(!canPunch || !justificationOk) && blockReason && activeAction && (
         <p className="clock-card__block-hint">{blockReason}</p>
       )}
 

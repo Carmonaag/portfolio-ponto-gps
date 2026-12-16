@@ -111,6 +111,8 @@ def build_admin_timesheet_workbook(timesheet: AdminTimesheetResponse) -> bytes:
             "Saldo Banco de Horas",
             "Regime",
             "Selfies Verificadas",
+            "Fora do Horário",
+            "Justificativa",
         ]
     )
     _style_header(ws_daily, 1)
@@ -138,6 +140,8 @@ def build_admin_timesheet_workbook(timesheet: AdminTimesheetResponse) -> bytes:
                 format_duration_hhmm(row.bank_delta_seconds, signed=True),
                 OVERTIME_MODE_LABELS.get(row.overtime_mode, row.overtime_mode),
                 "Sim" if row.all_selfies_verified else "Não",
+                "Sim" if row.has_late_entry else "Não",
+                row.justifications or "—",
             ]
         )
 

@@ -129,6 +129,12 @@ def _compute_admin_timesheet(
                     bank_delta_seconds=day["bank_delta_seconds"],
                     overtime_mode=day["overtime_mode"],
                     all_selfies_verified=all(r.selfie_verified for r in day["records"]),
+                    has_late_entry=any(r.is_late_entry for r in day["records"]),
+                    justifications=" | ".join(
+                        f"{r.record_type.capitalize()}: {r.justification}"
+                        for r in day["records"]
+                        if r.justification
+                    ),
                 )
             )
 

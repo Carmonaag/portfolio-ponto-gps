@@ -52,6 +52,9 @@ export function HomePage() {
   const [overtimeMode, setOvertimeMode] = useState<OvertimeMode>(
     () => user?.overtime_mode ?? "banco_horas",
   );
+  const [isLateEntry, setIsLateEntry] = useState(false);
+  const [selectedRecordType, setSelectedRecordType] = useState<RecordType>("entrada");
+  const [justification, setJustification] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -194,9 +197,12 @@ export function HomePage() {
         if (!liveSelfie) {
           return "Capture sua selfie de validação acima para registrar o ponto.";
         }
+        if (isLateEntry && justification.trim().length < 5) {
+          return "Informe uma justificativa (mínimo 5 caracteres) para bater o ponto fora do horário.";
+        }
         return null;
     }
-  }, [user?.has_selfie_enrolled, evaluation.status, liveSelfie]);
+  }, [user?.has_selfie_enrolled, evaluation.status, liveSelfie, isLateEntry, justification]);
 
   const handleSaveEnrollment = async () => {
     if (!enrollSelfie) return;
@@ -259,9 +265,13 @@ export function HomePage() {
         selfie_image_base64: liveSelfie,
         planned_break_minutes: recordType === "pausa" ? lunchMinutes : undefined,
         overtime_mode: overtimeMode,
+        is_late_entry: isLateEntry,
+        justification: isLateEntry ? justification.trim() : undefined,
       });
       setSummary(response.summary);
       setLiveSelfie(null);
+      setIsLateEntry(false);
+      setJustification("");
       setFeedback({ type: "success", text: response.message });
     } catch (err) {
       const msg =
@@ -378,11 +388,14 @@ export function HomePage() {
             <ClockCard
               journeyStatus={summary.status}
               nextAction={summary.next_action}
+              recordedTypes={summary.records.map((r) => r.record_type)}
               canPunch={
                 Boolean(user?.has_selfie_enrolled) &&
                 evaluation.status === "inside_radius" &&
                 Boolean(liveSelfie) &&
-                Boolean(summary.next_action)
+                (isLateEntry
+                  ? summary.records.length < 4
+                  : Boolean(summary.next_action))
               }
               submitting={submitting}
               blockReason={blockReason}
@@ -391,6 +404,17 @@ export function HomePage() {
               onChangeLunchMinutes={handleChangeLunch}
               overtimeMode={overtimeMode}
               onChangeOvertimeMode={handleChangeOvertimeMode}
+              isLateEntry={isLateEntry}
+              onToggleLateEntry={(enabled) => {
+                setIsLateEntry(enabled);
+                if (enabled && summary.next_action) {
+                  setSelectedRecordType(summary.next_action);
+                }
+              }}
+              selectedRecordType={selectedRecordType}
+              onSelectRecordType={setSelectedRecordType}
+              justification={justification}
+              onChangeJustification={setJustification}
               pauseStartedAt={pauseRecord?.recorded_at ?? null}
               onPunch={(type) => void handlePunch(type)}
             />
@@ -418,6 +442,9 @@ export function HomePage() {
                         <span className={`type-badge type-badge--${rec.record_type}`}>
                           {RECORD_TYPE_LABELS[rec.record_type]}
                         </span>
+                        {rec.is_late_entry && (
+                          <span className="late-badge">Fora do horário</span>
+                        )}
                         <p className="record-item__place">{rec.workplace_name}</p>
                         <p className="record-item__meta">
                           {rec.selfie_verified ? "Selfie validada" : "Sem selfie"}
@@ -425,6 +452,11 @@ export function HomePage() {
                             ? ` · Intervalo ${rec.planned_break_minutes} min`
                             : ""}
                         </p>
+                        {rec.justification && (
+                          <p className="justification-text">
+                            Justificativa: {rec.justification}
+                          </p>
+                        )}
                       </div>
                       <div className="record-item__right">
                         <strong className="record-item__time">

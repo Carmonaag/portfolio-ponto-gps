@@ -35,6 +35,8 @@ def ensure_schema_columns(target_engine: Engine) -> None:
             ("selfie_similarity", "FLOAT"),
             ("planned_break_minutes", "INTEGER"),
             ("overtime_mode", "VARCHAR(20)"),
+            ("is_late_entry", f"BOOLEAN NOT NULL DEFAULT {bool_false}"),
+            ("justification", "TEXT"),
         ],
     }
 

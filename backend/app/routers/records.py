@@ -154,14 +154,15 @@ def create_time_record(
         default_lunch_minutes=current_user.default_lunch_minutes,
         now_utc=now_utc,
     )
-    expected = daily["next_action"]
-    if expected is None:
+    existing_types = {rec.record_type for rec in today_records}
+    if len(existing_types) >= len(JOURNEY_SEQUENCE) or (
+        not payload.is_late_entry and daily["next_action"] is None
+    ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="A jornada de hoje já foi concluída.",
         )
 
-    existing_types = {rec.record_type for rec in today_records}
     if payload.record_type in existing_types:
         label = RECORD_TYPE_LABELS[payload.record_type]
         raise HTTPException(
@@ -169,12 +170,24 @@ def create_time_record(
             detail=f"Registro de {label} já foi realizado hoje.",
         )
 
-    if payload.record_type != expected:
-        expected_label = RECORD_TYPE_LABELS[expected]
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Etapa fora de ordem. Próximo registro esperado: {expected_label}.",
-        )
+    cleaned_justification = payload.justification.strip() if payload.justification else None
+    if payload.is_late_entry:
+        if not cleaned_justification or len(cleaned_justification) < 5:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=(
+                    "Informe uma justificativa (mínimo 5 caracteres) "
+                    "para registrar o ponto fora do horário."
+                ),
+            )
+    else:
+        expected = daily["next_action"]
+        if payload.record_type != expected:
+            expected_label = RECORD_TYPE_LABELS[expected]
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Etapa fora de ordem. Próximo registro esperado: {expected_label}.",
+            )
 
     # Selfie enrollment & live verification
     if not current_user.selfie_descriptor:
@@ -276,6 +289,8 @@ def create_time_record(
         selfie_similarity=round(similarity, 4),
         planned_break_minutes=chosen_break,
         overtime_mode=chosen_overtime_mode,
+        is_late_entry=payload.is_late_entry,
+        justification=cleaned_justification if cleaned_justification else None,
     )
     db.add(record)
     db.commit()
@@ -323,6 +338,8 @@ def export_history_csv(
             "Dentro do raio",
             "Selfie verificada",
             "Intervalo definido (min)",
+            "Fora do horario",
+            "Justificativa",
         ]
     )
     for rec in records:
@@ -338,6 +355,8 @@ def export_history_csv(
                 "Sim" if rec.within_radius else "Não",
                 "Sim" if rec.selfie_verified else "Não",
                 rec.planned_break_minutes if rec.planned_break_minutes is not None else "",
+                "Sim" if rec.is_late_entry else "Não",
+                rec.justification or "",
             ]
         )
 

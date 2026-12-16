@@ -117,6 +117,8 @@ class TimeRecordCreate(BaseModel):
     selfie_image_base64: str = Field(..., min_length=32)
     planned_break_minutes: int | None = Field(default=None, ge=15, le=240)
     overtime_mode: OvertimeMode | None = None
+    is_late_entry: bool = False
+    justification: str | None = Field(default=None, max_length=500)
 
 
 class TimeRecordOut(BaseModel):
@@ -136,6 +138,8 @@ class TimeRecordOut(BaseModel):
     selfie_similarity: float | None = None
     planned_break_minutes: int | None = None
     overtime_mode: OvertimeMode | None = None
+    is_late_entry: bool = False
+    justification: str | None = None
 
     @classmethod
     def from_orm_record(cls, rec) -> "TimeRecordOut":
@@ -156,6 +160,8 @@ class TimeRecordOut(BaseModel):
             selfie_similarity=rec.selfie_similarity,
             planned_break_minutes=rec.planned_break_minutes,
             overtime_mode=rec.overtime_mode,
+            is_late_entry=bool(rec.is_late_entry),
+            justification=rec.justification,
         )
 
 
@@ -207,6 +213,8 @@ class AdminRecordOut(TimeRecordOut):
             selfie_similarity=rec.selfie_similarity,
             planned_break_minutes=rec.planned_break_minutes,
             overtime_mode=rec.overtime_mode,
+            is_late_entry=bool(rec.is_late_entry),
+            justification=rec.justification,
         )
 
 
@@ -241,6 +249,8 @@ class AdminTimesheetDayOut(BaseModel):
     bank_delta_seconds: int
     overtime_mode: OvertimeMode
     all_selfies_verified: bool
+    has_late_entry: bool = False
+    justifications: str = ""
 
 
 class AdminTimesheetResponse(BaseModel):

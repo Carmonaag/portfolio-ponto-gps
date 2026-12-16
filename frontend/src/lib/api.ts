@@ -132,6 +132,8 @@ export function createRecordApi(payload: {
   selfie_image_base64: string;
   planned_break_minutes?: number;
   overtime_mode?: OvertimeMode;
+  is_late_entry?: boolean;
+  justification?: string;
 }): Promise<PunchCreateResponse> {
   return apiFetch<PunchCreateResponse>("/records", {
     method: "POST",

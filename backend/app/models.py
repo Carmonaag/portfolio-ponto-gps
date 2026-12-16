@@ -126,6 +126,8 @@ class TimeRecord(Base):
     selfie_similarity: Mapped[float | None] = mapped_column(Float, nullable=True)
     planned_break_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     overtime_mode: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    is_late_entry: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    justification: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     user: Mapped[User] = relationship(back_populates="records")
     workplace: Mapped[Workplace] = relationship(back_populates="records", lazy="selectin")

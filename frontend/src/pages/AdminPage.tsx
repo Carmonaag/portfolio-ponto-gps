@@ -649,6 +649,9 @@ export function AdminPage() {
                       <span className={`type-badge type-badge--${rec.record_type}`}>
                         {RECORD_TYPE_LABELS[rec.record_type]}
                       </span>
+                      {rec.is_late_entry && (
+                        <span className="late-badge">Fora do horário</span>
+                      )}
                       <p className="record-item__place">
                         {rec.user_name} · {rec.workplace_name}
                       </p>
@@ -656,6 +659,11 @@ export function AdminPage() {
                         {formatRecordDateTimePtBr(rec.recorded_at)} ·{" "}
                         {rec.selfie_verified ? "Selfie OK" : "Sem selfie"}
                       </p>
+                      {rec.justification && (
+                        <p className="justification-text">
+                          Justificativa: {rec.justification}
+                        </p>
+                      )}
                     </div>
                     <div className="record-item__right">
                       <strong className="record-item__distance">

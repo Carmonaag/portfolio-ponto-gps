@@ -181,10 +181,18 @@ export function HistoryPage() {
                   <span className={`type-badge type-badge--${rec.record_type}`}>
                     {RECORD_TYPE_LABELS[rec.record_type]}
                   </span>
+                  {rec.is_late_entry && (
+                    <span className="late-badge">Fora do horário</span>
+                  )}
                   <p className="record-item__place">{rec.workplace_name}</p>
                   <p className="record-item__meta">
                     {formatRecordDateTimePtBr(rec.recorded_at)}
                   </p>
+                  {rec.justification && (
+                    <p className="justification-text">
+                      Justificativa: {rec.justification}
+                    </p>
+                  )}
                 </div>
                 <div className="record-item__right">
                   <strong className="record-item__distance">

@@ -224,4 +224,107 @@ describe("HomePage selfie, geofence, flexible lunch, and journey", () => {
       await screen.findByRole("button", { name: /Iniciar Almoço \(90 min\)/i }),
     ).toBeInTheDocument();
   });
+
+  it("allows late/forgotten punch only with text justification and submits it", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, "fetchTodayApi").mockResolvedValue(baseSummary);
+    vi.spyOn(api, "updatePreferencesApi").mockResolvedValue(mockUser);
+    vi.spyOn(geo, "getCurrentPositionAsync").mockResolvedValue({
+      latitude: -23.5613,
+      longitude: -46.6565,
+      accuracy: 12,
+      timestamp: Date.now(),
+    });
+    const createSpy = vi.spyOn(api, "createRecordApi").mockResolvedValue({
+      message: "Pausa registrada com sucesso em Escritório Central.",
+      record: {
+        id: 11,
+        user_id: 2,
+        workplace_id: 1,
+        workplace_name: "Escritório Central",
+        record_type: "pausa",
+        recorded_at: "2026-12-16T12:15:00-03:00",
+        work_date: "2026-12-16",
+        latitude: -23.5613,
+        longitude: -46.6565,
+        distance_meters: 0,
+        gps_accuracy_meters: 12,
+        within_radius: true,
+        selfie_verified: true,
+        is_late_entry: true,
+        justification: "Esqueci de bater no início do almoço.",
+      },
+      summary: {
+        ...baseSummary,
+        status: "em_pausa",
+        next_action: "volta",
+        records_count: 1,
+        records: [
+          {
+            id: 11,
+            user_id: 2,
+            workplace_id: 1,
+            workplace_name: "Escritório Central",
+            record_type: "pausa",
+            recorded_at: "2026-12-16T12:15:00-03:00",
+            work_date: "2026-12-16",
+            latitude: -23.5613,
+            longitude: -46.6565,
+            distance_meters: 0,
+            gps_accuracy_meters: 12,
+            within_radius: true,
+            selfie_verified: true,
+            is_late_entry: true,
+            justification: "Esqueci de bater no início do almoço.",
+          },
+        ],
+      },
+    });
+
+    render(<HomePage />);
+    expect(await screen.findByText("Dentro do raio")).toBeInTheDocument();
+
+    const file = new File(["live-selfie"], "live.jpg", { type: "image/jpeg" });
+    await user.upload(screen.getByLabelText("Selecionar arquivo de selfie"), file);
+
+    // Toggle "Esqueci de bater no horário"
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: /Esqueci de bater no horário/i,
+      }),
+    );
+
+    // Choose stage "Pausa" directly
+    await user.click(screen.getByRole("button", { name: "Pausa" }));
+
+    const lateBtn = screen.getByRole("button", { name: /Fora do horário/i });
+    expect(lateBtn).toBeDisabled();
+
+    // Fill justification
+    await user.type(
+      screen.getByLabelText("Justificativa do ponto fora do horário"),
+      "Esqueci de bater no início do almoço.",
+    );
+
+    await waitFor(() => {
+      expect(lateBtn).toBeEnabled();
+    });
+
+    await user.click(lateBtn);
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          record_type: "pausa",
+          is_late_entry: true,
+          justification: "Esqueci de bater no início do almoço.",
+        }),
+      );
+    });
+
+    expect(await screen.findByText("Fora do horário")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Justificativa: Esqueci de bater no início do almoço\./i),
+    ).toBeInTheDocument();
+  });
 });

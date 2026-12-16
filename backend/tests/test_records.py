@@ -224,3 +224,64 @@ def test_reject_poor_gps_accuracy(
         )
         assert resp.status_code == 422
         assert "Precisão do GPS insuficiente" in resp.json()["detail"]
+
+
+def test_late_entry_requires_justification_and_allows_forgotten_punch(
+    client: TestClient,
+    employee_headers: dict[str, str],
+    workplace: Workplace,
+    employee_selfie_b64: str,
+):
+    # Late entry without justification (or < 5 chars) -> 422
+    r_missing = client.post(
+        "/api/records",
+        headers=employee_headers,
+        json={
+            "record_type": "pausa",
+            "latitude": workplace.latitude,
+            "longitude": workplace.longitude,
+            "gps_accuracy_meters": 10.0,
+            "selfie_image_base64": employee_selfie_b64,
+            "is_late_entry": True,
+            "justification": "abc",
+        },
+    )
+    assert r_missing.status_code == 422
+    assert "justificativa" in r_missing.json()["detail"].lower()
+
+    # Late entry with valid justification succeeds and stores justification + flag
+    r_ok = client.post(
+        "/api/records",
+        headers=employee_headers,
+        json={
+            "record_type": "pausa",
+            "latitude": workplace.latitude,
+            "longitude": workplace.longitude,
+            "gps_accuracy_meters": 10.0,
+            "selfie_image_base64": employee_selfie_b64,
+            "is_late_entry": True,
+            "justification": "Esqueci de registrar a entrada mais cedo e bati agora.",
+        },
+    )
+    assert r_ok.status_code == 201
+    rec = r_ok.json()["record"]
+    assert rec["is_late_entry"] is True
+    assert rec["justification"] == "Esqueci de registrar a entrada mais cedo e bati agora."
+    assert rec["record_type"] == "pausa"
+
+    # Can also register the forgotten 'entrada' later with justification
+    r_forgotten = client.post(
+        "/api/records",
+        headers=employee_headers,
+        json={
+            "record_type": "entrada",
+            "latitude": workplace.latitude,
+            "longitude": workplace.longitude,
+            "gps_accuracy_meters": 10.0,
+            "selfie_image_base64": employee_selfie_b64,
+            "is_late_entry": True,
+            "justification": "Regularizando entrada esquecida na manhã de hoje.",
+        },
+    )
+    assert r_forgotten.status_code == 201
+    assert r_forgotten.json()["record"]["record_type"] == "entrada"

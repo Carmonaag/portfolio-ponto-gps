@@ -49,6 +49,8 @@ export interface TimeRecord {
   selfie_similarity?: number | null;
   planned_break_minutes?: number | null;
   overtime_mode?: OvertimeMode | null;
+  is_late_entry?: boolean;
+  justification?: string | null;
 }
 
 export interface AdminRecord extends TimeRecord {
@@ -110,6 +112,8 @@ export interface AdminTimesheetDay {
   bank_delta_seconds: number;
   overtime_mode: OvertimeMode;
   all_selfies_verified: boolean;
+  has_late_entry?: boolean;
+  justifications?: string;
 }
 
 export interface AdminTimesheetResponse {

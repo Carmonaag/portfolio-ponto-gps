@@ -1170,3 +1170,70 @@ select {
   color: var(--text-muted);
   font-weight: 700;
 }
+
+.late-entry-box {
+  border-top: 1px solid var(--border);
+  padding-top: 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.late-entry-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--warning);
+  cursor: pointer;
+}
+
+.late-entry-toggle input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--primary);
+}
+
+.late-entry-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.field textarea {
+  width: 100%;
+  padding: 0.62rem 0.75rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.field textarea:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.late-badge {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background-color: var(--warning-bg);
+  color: var(--warning);
+}
+
+.justification-text {
+  margin: 0.25rem 0 0;
+  font-size: 0.78rem;
+  color: var(--text);
+  background-color: var(--surface);
+  border-left: 3px solid var(--warning);
+  padding: 0.3rem 0.55rem;
+  border-radius: 0.35rem;
+}
