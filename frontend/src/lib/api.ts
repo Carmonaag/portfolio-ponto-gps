@@ -1,0 +1,209 @@
+import type {
+  AdminRecord,
+  JourneySummary,
+  PunchCreateResponse,
+  RecordType,
+  TimeRecord,
+  User,
+  UserRole,
+  Workplace,
+} from "../types";
+
+const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) || "/api";
+const TOKEN_KEY = "pontocerto_token";
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function getStoredToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredToken(token: string | null): void {
+  try {
+    if (token) {
+      localStorage.setItem(TOKEN_KEY, token);
+    } else {
+      localStorage.removeItem(TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
+async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = getStoredToken();
+  const headers = new Headers(options.headers);
+  if (!headers.has("Content-Type") && options.body) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers,
+  });
+
+  if (!response.ok) {
+    let detail = `Erro na requisição (${response.status}).`;
+    try {
+      const payload = (await response.json()) as { detail?: string };
+      if (payload?.detail) {
+        detail = payload.detail;
+      }
+    } catch {
+      // Keep fallback message
+    }
+    throw new ApiError(response.status, detail);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  return (await response.json()) as T;
+}
+
+export interface LoginResponse {
+  access_token: string;
+  token_type: string;
+  user: User;
+}
+
+export function loginApi(email: string, password: string): Promise<LoginResponse> {
+  return apiFetch<LoginResponse>("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function fetchMeApi(): Promise<User> {
+  return apiFetch<User>("/auth/me");
+}
+
+export function logoutApi(): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>("/auth/logout", { method: "POST" });
+}
+
+export function fetchTodayApi(): Promise<JourneySummary> {
+  return apiFetch<JourneySummary>("/records/today");
+}
+
+export function createRecordApi(payload: {
+  record_type: RecordType;
+  latitude: number;
+  longitude: number;
+  gps_accuracy_meters: number;
+  workplace_id?: number;
+}): Promise<PunchCreateResponse> {
+  return apiFetch<PunchCreateResponse>("/records", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchHistoryApi(
+  days: 7 | 30 | 90,
+  recordType: "todos" | RecordType,
+): Promise<TimeRecord[]> {
+  const params = new URLSearchParams({
+    days: String(days),
+    record_type: recordType,
+  });
+  return apiFetch<TimeRecord[]>(`/records/history?${params.toString()}`);
+}
+
+export async function downloadHistoryCsv(
+  days: 7 | 30 | 90,
+  recordType: "todos" | RecordType,
+): Promise<void> {
+  const token = getStoredToken();
+  const params = new URLSearchParams({
+    days: String(days),
+    record_type: recordType,
+  });
+  const response = await fetch(`${API_BASE}/records/export.csv?${params.toString()}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  });
+
+  if (!response.ok) {
+    throw new ApiError(response.status, "Não foi possível exportar o arquivo CSV.");
+  }
+
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `pontocerto-historico-${days}d.csv`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+// Admin APIs
+export function fetchAdminUsersApi(): Promise<User[]> {
+  return apiFetch<User[]>("/admin/users");
+}
+
+export function createAdminUserApi(payload: {
+  name: string;
+  email: string;
+  password: string;
+  role: UserRole;
+  workplace_ids: number[];
+}): Promise<User> {
+  return apiFetch<User>("/admin/users", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchAdminWorkplacesApi(): Promise<Workplace[]> {
+  return apiFetch<Workplace[]>("/admin/workplaces");
+}
+
+export function createAdminWorkplaceApi(payload: {
+  name: string;
+  latitude: number;
+  longitude: number;
+  radius_meters: number;
+}): Promise<Workplace> {
+  return apiFetch<Workplace>("/admin/workplaces", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteAdminWorkplaceApi(workplaceId: number): Promise<void> {
+  return apiFetch<void>(`/admin/workplaces/${workplaceId}`, {
+    method: "DELETE",
+  });
+}
+
+export function linkUserWorkplaceApi(userId: number, workplaceId: number): Promise<User> {
+  return apiFetch<User>(`/admin/users/${userId}/workplaces/${workplaceId}`, {
+    method: "POST",
+  });
+}
+
+export function unlinkUserWorkplaceApi(userId: number, workplaceId: number): Promise<User> {
+  return apiFetch<User>(`/admin/users/${userId}/workplaces/${workplaceId}`, {
+    method: "DELETE",
+  });
+}
+
+export function fetchAdminRecordsApi(limit = 50): Promise<AdminRecord[]> {
+  return apiFetch<AdminRecord[]>(`/admin/records?limit=${limit}`);
+}
