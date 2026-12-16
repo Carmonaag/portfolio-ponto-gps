@@ -74,10 +74,16 @@ def compute_journey_summary(
     worked_seconds = 0
     pause_seconds = 0
 
-    entrada_at = by_type.get("entrada")
-    pausa_at = by_type.get("pausa")
-    volta_at = by_type.get("volta")
-    saida_at = by_type.get("saida")
+    active_by_type = {
+        rec.record_type: effective_timestamp(rec)
+        for rec in ordered
+        if rec.approval_status != "rejeitado"
+    }
+
+    entrada_at = active_by_type.get("entrada")
+    pausa_at = active_by_type.get("pausa")
+    volta_at = active_by_type.get("volta")
+    saida_at = active_by_type.get("saida")
 
     if entrada_at:
         first_leg_end = pausa_at or saida_at or current

@@ -39,6 +39,7 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     role: Mapped[str] = mapped_column(String(20), nullable=False, default="employee")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     selfie_reference_b64: Mapped[str | None] = mapped_column(Text, nullable=True)
     selfie_descriptor: Mapped[str | None] = mapped_column(Text, nullable=True)
     selfie_enrolled_at: Mapped[datetime | None] = mapped_column(

@@ -67,6 +67,10 @@ class UserPreferencesUpdate(BaseModel):
     overtime_mode: Literal["banco_horas", "hora_extra"]
 
 
+class UserStatusUpdate(BaseModel):
+    is_active: bool
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -74,6 +78,7 @@ class UserOut(BaseModel):
     name: str
     email: str
     role: UserRole
+    is_active: bool = True
     avatar_url: str | None = None
     has_selfie_enrolled: bool = False
     selfie_enrolled_at: datetime | None = None
@@ -270,6 +275,7 @@ class AdminTimesheetDayOut(BaseModel):
     has_late_entry: bool = False
     justifications: str = ""
     pending_reviews: int = 0
+    rejected_reviews: int = 0
 
 
 class AdminTimesheetResponse(BaseModel):

@@ -16,6 +16,7 @@ from app.schemas import (
     UserCreate,
     UserOut,
     UserScheduleUpdate,
+    UserStatusUpdate,
     WorkplaceCreate,
     WorkplaceOut,
     WorkplaceUpdate,
@@ -144,6 +145,9 @@ def _compute_admin_timesheet(
                     pending_reviews=sum(
                         1 for r in day["records"] if r.approval_status == "pendente"
                     ),
+                    rejected_reviews=sum(
+                        1 for r in day["records"] if r.approval_status == "rejeitado"
+                    ),
                 )
             )
 
@@ -242,6 +246,55 @@ def reset_user_selfie(
     db.commit()
     db.refresh(user)
     return UserOut.model_validate(user)
+
+
+@router.patch("/users/{user_id}/status", response_model=UserOut)
+def update_user_status(
+    user_id: int,
+    payload: UserStatusUpdate,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if user_id == admin.id and not payload.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Não é possível desativar o próprio acesso.",
+        )
+
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuário não encontrado.",
+        )
+
+    user.is_active = payload.is_active
+    db.commit()
+    db.refresh(user)
+    return UserOut.model_validate(user)
+
+
+@router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_user(
+    user_id: int,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if user_id == admin.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Não é possível remover a própria conta de administrador.",
+        )
+
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuário não encontrado.",
+        )
+
+    db.delete(user)
+    db.commit()
 
 
 @router.get("/workplaces", response_model=list[WorkplaceOut])

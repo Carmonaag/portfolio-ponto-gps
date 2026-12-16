@@ -66,6 +66,7 @@ export function HomePage() {
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayIsoSaoPaulo());
   const [daySummary, setDaySummary] = useState<JourneySummary | null>(null);
   const [dayLoading, setDayLoading] = useState(false);
+  const [dayError, setDayError] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -129,16 +130,25 @@ export function HomePage() {
     if (selectedDate === todayIso) {
       setDaySummary(null);
       setDayLoading(false);
+      setDayError(null);
       return;
     }
     let cancelled = false;
     setDayLoading(true);
+    setDayError(null);
     void fetchTodayApi(selectedDate)
       .then((data) => {
         if (!cancelled) setDaySummary(data);
       })
-      .catch(() => {
-        if (!cancelled) setDaySummary(null);
+      .catch((err) => {
+        if (!cancelled) {
+          setDaySummary(null);
+          setDayError(
+            err instanceof ApiError
+              ? err.message
+              : "Não foi possível carregar os registros desta data.",
+          );
+        }
       })
       .finally(() => {
         if (!cancelled) setDayLoading(false);
@@ -557,7 +567,27 @@ export function HomePage() {
 
             {(() => {
               const isViewingToday = selectedDate === todayIso;
-              const activeDaySummary = isViewingToday ? summary : (daySummary ?? summary);
+              if (!isViewingToday && dayLoading) {
+                return (
+                  <div className="card loading-box" role="status">
+                    <span className="spinner" aria-hidden="true" />
+                    <span>
+                      Carregando registros de {formatIsoDatePtBr(selectedDate)}...
+                    </span>
+                  </div>
+                );
+              }
+              if (!isViewingToday && dayError) {
+                return (
+                  <p className="inline-alert inline-alert--danger" role="alert">
+                    {dayError}
+                  </p>
+                );
+              }
+              const activeDaySummary = isViewingToday ? summary : daySummary;
+              if (!activeDaySummary) {
+                return null;
+              }
               const activeMode = isViewingToday ? overtimeMode : activeDaySummary.overtime_mode;
               return (
                 <>
@@ -577,12 +607,7 @@ export function HomePage() {
                         ? "Registros de hoje"
                         : `Registros de ${formatIsoDatePtBr(selectedDate)}`}
                     </h2>
-                    {dayLoading ? (
-                      <div className="loading-box" role="status">
-                        <span className="spinner" aria-hidden="true" />
-                        <span>Carregando registros do dia...</span>
-                      </div>
-                    ) : activeDaySummary.records.length === 0 ? (
+                    {activeDaySummary.records.length === 0 ? (
                       <p className="empty-text">
                         {isViewingToday
                           ? "Nenhum registro ainda hoje."

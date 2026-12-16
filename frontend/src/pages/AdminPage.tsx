@@ -5,6 +5,7 @@ import {
   ApiError,
   createAdminUserApi,
   createAdminWorkplaceApi,
+  deleteAdminUserApi,
   deleteAdminWorkplaceApi,
   downloadAdminSpreadsheetXlsx,
   fetchAdminRecordsApi,
@@ -16,6 +17,7 @@ import {
   reviewAdminRecordApi,
   unlinkUserWorkplaceApi,
   updateAdminUserScheduleApi,
+  updateAdminUserStatusApi,
 } from "../lib/api";
 import {
   formatDistance,
@@ -35,7 +37,7 @@ import type {
 } from "../types";
 
 export function AdminPage() {
-  const { refreshUser } = useAuth();
+  const { user: currentUser, refreshUser } = useAuth();
   const [workplaces, setWorkplaces] = useState<Workplace[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [records, setRecords] = useState<AdminRecord[]>([]);
@@ -270,6 +272,44 @@ export function AdminPage() {
     }
   };
 
+  const handleToggleUserStatus = async (targetUser: User) => {
+    setMessage(null);
+    const nextActive = targetUser.is_active === false;
+    try {
+      const updated = await updateAdminUserStatusApi(targetUser.id, nextActive);
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      setMessage({
+        type: "success",
+        text: nextActive
+          ? `Acesso de "${updated.name}" reativado.`
+          : `Acesso de "${updated.name}" desativado.`,
+      });
+    } catch (err) {
+      setMessage({
+        type: "error",
+        text: err instanceof ApiError ? err.message : "Erro ao alterar acesso.",
+      });
+    }
+  };
+
+  const handleDeleteUser = async (targetUser: User) => {
+    setMessage(null);
+    try {
+      await deleteAdminUserApi(targetUser.id);
+      setUsers((prev) => prev.filter((u) => u.id !== targetUser.id));
+      await loadAll(tsDays);
+      setMessage({
+        type: "success",
+        text: `Usuário "${targetUser.name}" removido da aplicação.`,
+      });
+    } catch (err) {
+      setMessage({
+        type: "error",
+        text: err instanceof ApiError ? err.message : "Erro ao remover usuário.",
+      });
+    }
+  };
+
   return (
     <div className="page-stack">
       <header className="page-header">
@@ -435,7 +475,7 @@ export function AdminPage() {
           </section>
 
           <section className="card" aria-label="Usuários e vínculos">
-            <h2 className="section-title">Cadastrar usuário</h2>
+            <h2 className="section-title">Adicionar funcionário à aplicação</h2>
             <form className="stack-form" onSubmit={handleCreateUser}>
               <div className="form-row-2">
                 <div className="field">
@@ -551,16 +591,28 @@ export function AdminPage() {
 
               <button type="submit" className="btn-primary btn-sm">
                 <Plus size={16} aria-hidden="true" />
-                <span>Cadastrar usuário</span>
+                <span>Adicionar funcionário / usuário</span>
               </button>
             </form>
 
-            <h3 className="subsection-title">Vínculos, regime e selfie</h3>
+            <h3 className="subsection-title">Acesso, vínculos, jornada e selfie</h3>
             <ul className="admin-list">
-              {users.map((u) => (
+              {users.map((u) => {
+                const isActive = u.is_active !== false;
+                const isSelf = currentUser?.id === u.id;
+                return (
                 <li key={u.id} className="admin-user-card">
                   <div className="admin-user-card__head">
-                    <strong>{u.name}</strong>
+                    <div>
+                      <strong>{u.name}</strong>{" "}
+                      <span
+                        className={`status-pill ${
+                          isActive ? "status-pill--success" : "status-pill--danger"
+                        }`}
+                      >
+                        {isActive ? "Ativo" : "Inativo"}
+                      </span>
+                    </div>
                     <span className="role-pill">
                       {u.role === "admin" ? "Admin" : "Funcionário"}
                     </span>
@@ -654,8 +706,28 @@ export function AdminPage() {
                       );
                     })}
                   </div>
+
+                  {!isSelf && (
+                    <div className="chip-row">
+                      <button
+                        type="button"
+                        className="chip"
+                        onClick={() => void handleToggleUserStatus(u)}
+                      >
+                        {isActive ? "Desativar acesso" : "Ativar acesso"}
+                      </button>
+                      <button
+                        type="button"
+                        className="chip"
+                        onClick={() => void handleDeleteUser(u)}
+                      >
+                        Remover usuário
+                      </button>
+                    </div>
+                  )}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           </section>
 

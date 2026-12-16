@@ -24,6 +24,7 @@ export interface User {
   name: string;
   email: string;
   role: UserRole;
+  is_active?: boolean;
   avatar_url?: string | null;
   has_selfie_enrolled: boolean;
   selfie_enrolled_at?: string | null;
@@ -120,6 +121,7 @@ export interface AdminTimesheetDay {
   has_late_entry?: boolean;
   justifications?: string;
   pending_reviews?: number;
+  rejected_reviews?: number;
 }
 
 export interface AdminTimesheetResponse {

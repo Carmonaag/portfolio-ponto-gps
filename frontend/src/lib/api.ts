@@ -224,6 +224,22 @@ export function resetAdminUserSelfieApi(userId: number): Promise<User> {
   });
 }
 
+export function updateAdminUserStatusApi(
+  userId: number,
+  isActive: boolean,
+): Promise<User> {
+  return apiFetch<User>(`/admin/users/${userId}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ is_active: isActive }),
+  });
+}
+
+export function deleteAdminUserApi(userId: number): Promise<void> {
+  return apiFetch<void>(`/admin/users/${userId}`, {
+    method: "DELETE",
+  });
+}
+
 export function fetchAdminWorkplacesApi(): Promise<Workplace[]> {
   return apiFetch<Workplace[]>("/admin/workplaces");
 }

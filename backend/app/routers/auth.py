@@ -28,6 +28,11 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="E-mail ou senha inválidos.",
         )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Acesso desativado pelo administrador.",
+        )
 
     token = create_access_token(user_id=user.id, role=user.role)
     return LoginResponse(

@@ -124,7 +124,12 @@ def build_admin_timesheet_workbook(timesheet: AdminTimesheetResponse) -> bytes:
         return to_sao_paulo(dt).strftime("%H:%M:%S")
 
     for row in timesheet.daily_rows:
-        review_label = "Pendente" if row.pending_reviews > 0 else "Aprovado"
+        if row.rejected_reviews > 0:
+            review_label = "Rejeitado"
+        elif row.pending_reviews > 0:
+            review_label = "Pendente"
+        else:
+            review_label = "Aprovado"
         ws_daily.append(
             [
                 row.work_date.strftime("%d/%m/%Y"),

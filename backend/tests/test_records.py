@@ -322,6 +322,19 @@ def test_late_entry_requires_justification_and_allows_forgotten_punch(
     assert review_resp.status_code == 200
     assert review_resp.json()["approval_status"] == "aprovado"
 
+    # If Admin rejects it, its worked hours are excluded from accounting
+    reject_resp = client.patch(
+        f"/api/admin/records/{forgotten_data['record']['id']}/review",
+        headers=admin_headers,
+        json={"approval_status": "rejeitado"},
+    )
+    assert reject_resp.status_code == 200
+    assert reject_resp.json()["approval_status"] == "rejeitado"
+
+    today_after_reject = client.get("/api/records/today", headers=employee_headers)
+    assert today_after_reject.status_code == 200
+    assert today_after_reject.json()["worked_seconds"] == 0
+
 
 def test_query_records_by_specific_work_date(
     client: TestClient,

@@ -20,6 +20,7 @@ def ensure_schema_columns(target_engine: Engine) -> None:
     dialect = target_engine.dialect.name
     ts_type = "TIMESTAMP WITH TIME ZONE" if dialect == "postgresql" else "DATETIME"
     bool_false = "FALSE" if dialect == "postgresql" else "0"
+    bool_true = "TRUE" if dialect == "postgresql" else "1"
 
     migrations: dict[str, list[tuple[str, str]]] = {
         "users": [
@@ -29,6 +30,7 @@ def ensure_schema_columns(target_engine: Engine) -> None:
             ("daily_workload_minutes", "INTEGER NOT NULL DEFAULT 480"),
             ("overtime_mode", "VARCHAR(20) NOT NULL DEFAULT 'banco_horas'"),
             ("default_lunch_minutes", "INTEGER NOT NULL DEFAULT 60"),
+            ("is_active", f"BOOLEAN NOT NULL DEFAULT {bool_true}"),
         ],
         "time_records": [
             ("selfie_verified", f"BOOLEAN NOT NULL DEFAULT {bool_false}"),
